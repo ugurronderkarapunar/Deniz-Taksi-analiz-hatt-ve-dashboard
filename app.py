@@ -18,8 +18,9 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from pipeline import analysis as an
-from pipeline.clean import build_clean, load_clean_csv, read_raw
+from pipeline.clean import MappingError, build_clean, load_clean_csv, read_raw, resolve_mapping
 from pipeline.excel_export import build_workbook
+from pipeline.schema import FIELD_LABELS, FIELDS
 
 ROOT = pathlib.Path(__file__).resolve().parent
 PROCESSED = ROOT / "data" / "processed" / "temiz_veri.csv.gz"
@@ -31,11 +32,15 @@ st.set_page_config(page_title="Deniz Taksi – Sefer ve Gelir Dashboard", page_i
 
 # ------------------------------------------------------------------ veri
 
-@st.cache_data(show_spinner="Ham veri işleniyor…")
-def clean_from_upload(file_bytes: bytes, name: str) -> pd.DataFrame:
+@st.cache_data(show_spinner="Ham veri okunuyor…")
+def raw_from_upload(file_bytes: bytes) -> pd.DataFrame:
     import io
-    raw = read_raw(io.BytesIO(file_bytes))
-    return build_clean(raw)
+    return read_raw(io.BytesIO(file_bytes))
+
+
+@st.cache_data(show_spinner="Veri işleniyor…")
+def clean_from_raw(raw: pd.DataFrame, mapping_items: tuple) -> pd.DataFrame:
+    return build_clean(raw, dict(mapping_items))
 
 
 @st.cache_data(show_spinner=False)
@@ -69,7 +74,7 @@ def get_clean() -> pd.DataFrame | None:
     if up is not None:
         data = up.getvalue()
         if up.name.lower().endswith(".xlsx"):
-            return clean_from_upload(data, up.name)
+            return clean_from_uploaded_excel(data)
         return clean_from_csv_bytes(data)
     df = load_default()
     if df is None:
@@ -78,6 +83,34 @@ def get_clean() -> pd.DataFrame | None:
     else:
         st.sidebar.caption(f"Kaynak: data/processed/temiz_veri.csv.gz · {len(df):,} sefer")
     return df
+
+
+def clean_from_uploaded_excel(data: bytes) -> pd.DataFrame | None:
+    """Yüklenen Excel'i işler. Kolonlar otomatik eşleşmezse seçim kutuları gösterir."""
+    raw = raw_from_upload(data)
+    try:
+        resolve_mapping(raw, st.session_state.get("user_map"))
+    except MappingError as e:
+        st.error(f"Dosyadaki kolonlar tanınamadı. Eksik alanları aşağıdan seçin: {', '.join(e.missing)}")
+        st.sidebar.markdown("**Kolon eşleştirme**")
+        options = [""] + list(raw.columns)
+        chosen = dict(st.session_state.get("user_map", {}))
+        for field in FIELDS:
+            if field in e.missing or field in chosen:
+                current = chosen.get(field, "")
+                idx = options.index(current) if current in options else 0
+                pick = st.sidebar.selectbox(FIELD_LABELS.get(field, field), options, index=idx,
+                                            key=f"map_{field}")
+                if pick:
+                    chosen[field] = pick
+                else:
+                    chosen.pop(field, None)
+        if st.sidebar.button("Eşleştirmeyi uygula"):
+            st.session_state["user_map"] = chosen
+            st.rerun()
+        return None
+    m = resolve_mapping(raw, st.session_state.get("user_map"))
+    return clean_from_raw(raw, tuple(sorted(m.items())))
 
 
 # ------------------------------------------------------------------ yardımcılar

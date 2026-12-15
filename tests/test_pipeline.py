@@ -69,3 +69,46 @@ def test_forecast_months_and_scenarios():
     iy = an.scenario(P, "iyi")
     assert iy["fare"] == 0.05
     assert iy["cr"] <= P["cr"]
+
+
+def _english_raw():
+    """Aynı verinin farklı kolon adlarıyla hali: otomatik eşleşmeli."""
+    r = _raw().rename(columns={
+        "travelid": "trip_id", "seferdurumu": "Trip Status", "toplamucret": "Fare",
+        "iademiktarı": "Refund Amount", "yolcusayisi": "Passengers",
+        "tahminikalkiszamani": "Departure Time", "kalkisiskelesi": "From",
+        "varisiskelesi": "To", "gemi": "Vessel", "garantormu": "Guarantor",
+        "iptalnedeni": "Cancel Reason", "yolculuktipi": "Trip Type",
+    })
+    return r
+
+
+def test_english_or_renamed_columns_are_detected():
+    c_tr = build_clean(_raw())
+    c_en = build_clean(_english_raw())
+    assert len(c_en) == len(c_tr) == 3
+    assert list(c_en.columns) == list(c_tr.columns)
+    assert c_en.set_index("sefer_id")["kayip_gelir"].sum() == c_tr.set_index("sefer_id")["kayip_gelir"].sum()
+
+
+def test_missing_required_column_raises_clear_error():
+    import pytest
+    from pipeline.clean import MappingError
+    raw = _raw().drop(columns=["toplamucret"])
+    with pytest.raises(MappingError) as e:
+        build_clean(raw)
+    assert "ucret" in e.value.missing
+
+
+def test_explicit_mapping_overrides_detection():
+    from pipeline.clean import build_clean as bc
+    raw = _raw().rename(columns={"toplamucret": "Zaman Tutari"})
+    c = bc(raw, {"ucret": "Zaman Tutari"})
+    assert c.ucret.sum() > 0
+
+
+def test_unknown_status_is_reported():
+    raw = _raw()
+    raw.loc[0, "seferdurumu"] = "Bekliyor"
+    c = build_clean(raw)
+    assert "Bekliyor" in c.attrs["bilinmeyen_durum_degerleri"]

@@ -1,0 +1,14 @@
+{
+  "sefer_id": "travelid",
+  "durum": "seferdurumu",
+  "ucret": "toplamucret",
+  "tarih": "tahminikalkiszamani",
+  "kalkis": "kalkisiskelesi",
+  "varis": "varisiskelesi",
+  "gemi": "gemi",
+  "iade": "iademiktarı",
+  "yolcu": "yolcusayisi",
+  "garantor": "garantormu",
+  "iptal_nedeni": "iptalnedeni",
+  "yolculuk_tipi": "yolculuktipi"
+}

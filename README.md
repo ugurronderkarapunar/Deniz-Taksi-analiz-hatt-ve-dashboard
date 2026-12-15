@@ -24,6 +24,23 @@ source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+## Kolon adları
+
+Her dosyanın kolon adları farklı olabilir. Hat, kalkış/varış iskelesi, ücret, tarih
+gibi zorunlu alanlar `pipeline/schema.py` içinde Türkçe ve İngilizce olası adlarıyla
+tanımlıdır; ad eşleşmesi büyük/küçük harf ve Türkçe karakter farklarından etkilenmez.
+
+- Eşleşmezse dashboard kenar çubuğunda seçim kutuları gösterir.
+- Komut satırında eşleştirmeyi elle vermek için bir JSON dosyası kullanın:
+  ```json
+  {"sefer_id": "Rezervasyon No", "ucret": "Tutar", "tarih": "Kalkış Zamanı"}
+  ```
+  ```bash
+  python run_pipeline.py data/raw/DOSYA.xlsx --map eslestirme.json
+  ```
+- Kullanılan eşleştirme `data/column_map.json` dosyasına kaydedilir.
+- Tanınmayan sefer durumları "tamamlandı" sayılır ve konsolda uyarı olarak yazılır.
+
 ## Yeni veri geldiğinde
 
 1. Ham Excel dosyasını `data/raw/` klasörüne koyun.
