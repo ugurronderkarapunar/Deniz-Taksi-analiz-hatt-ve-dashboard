@@ -409,11 +409,21 @@ def vessels_section(c_all: pd.DataFrame):
 FC_KEYS = {"growth": "fc_growth", "cr": "fc_cr", "fare": "fc_fare", "ref": "fc_ref"}
 
 
+SLIDER_BOUNDS = {"growth": (0.2, 2.0), "cr": (0.0, 50.0), "fare": (-30, 100), "ref": (0, 100)}
+
+
+def _clamp(name: str, v: float) -> float:
+    """Slider sınırının dışına çıkan varsayılanı sınıra çeker (StreamlitValueBelowMinError'ı önler)."""
+    lo, hi = SLIDER_BOUNDS[name]
+    return min(max(v, lo), hi)
+
+
 def set_params(p: dict):
-    st.session_state[FC_KEYS["growth"]] = float(round(p["growth"], 2))
-    st.session_state[FC_KEYS["cr"]] = float(round(p["cr"] * 100, 1))
-    st.session_state[FC_KEYS["fare"]] = int(round(p["fare"] * 100))
-    st.session_state[FC_KEYS["ref"]] = int(round(p["ref"] * 100))
+    # Değerler slider birimlerinde (çarpan, yüzde) yazılır ve sınırlara sıkıştırılır.
+    st.session_state[FC_KEYS["growth"]] = float(round(_clamp("growth", p["growth"]), 2))
+    st.session_state[FC_KEYS["cr"]] = float(round(_clamp("cr", p["cr"] * 100), 1))
+    st.session_state[FC_KEYS["fare"]] = int(round(_clamp("fare", p["fare"] * 100)))
+    st.session_state[FC_KEYS["ref"]] = int(round(_clamp("ref", p["ref"] * 100)))
 
 
 def forecast_section(c_all: pd.DataFrame):
@@ -431,10 +441,10 @@ def forecast_section(c_all: pd.DataFrame):
     b4.button("Varsayılana dön", on_click=set_params, args=(D,), use_container_width=True)
 
     s1, s2, s3, s4 = st.columns(4)
-    growth = s1.slider("Sefer büyüme çarpanı (yıllık)", 0.5, 1.5, step=0.01, key=FC_KEYS["growth"])
-    cr = s2.slider("İptal oranı (%)", 2.0, 30.0, step=0.1, key=FC_KEYS["cr"])
-    fare = s3.slider("Bilet fiyatı artışı (%)", -10, 50, step=1, key=FC_KEYS["fare"])
-    ref = s4.slider("İade oranı (iptal tutarının %)", 0, 100, step=1, key=FC_KEYS["ref"])
+    growth = s1.slider("Sefer büyüme çarpanı (yıllık)", *SLIDER_BOUNDS["growth"], step=0.01, key=FC_KEYS["growth"])
+    cr = s2.slider("İptal oranı (%)", *SLIDER_BOUNDS["cr"], step=0.1, key=FC_KEYS["cr"])
+    fare = s3.slider("Bilet fiyatı artışı (%)", *SLIDER_BOUNDS["fare"], step=1, key=FC_KEYS["fare"])
+    ref = s4.slider("İade oranı (iptal tutarının %)", *SLIDER_BOUNDS["ref"], step=1, key=FC_KEYS["ref"])
     P = {**D, "growth": growth, "cr": cr / 100, "fare": fare / 100, "ref": ref / 100}
 
     tot = an.forecast_totals(c_all, P)
