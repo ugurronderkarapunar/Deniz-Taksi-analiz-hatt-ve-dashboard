@@ -149,7 +149,14 @@ def load_clean_csv(path: str) -> pd.DataFrame:
 def to_internal(raw: pd.DataFrame, mapping: dict[str, str] | None = None) -> pd.DataFrame:
     """Ham tabloyu yalnızca eşleşen kolonlarla ve iç adlarla döndürür (temizlik için)."""
     m = resolve_mapping(raw, mapping)
-    return raw[list(m.values())].rename(columns={v: k for k, v in m.items()})
+    # Aynı ham kolon birden fazla iç alana eşlenmiş ya da ham dosyada başlık tekrar
+    # ediyorsa raw[ad] DataFrame döner ve profil/temizlik çöker. Her iç alanı
+    # tek bir Series olarak, konumla alıyoruz.
+    cols = {}
+    for internal, src in m.items():
+        positions = [i for i, c in enumerate(raw.columns) if c == src]
+        cols[internal] = raw.iloc[:, positions[0]]
+    return pd.DataFrame(cols, index=raw.index)
 
 
 def identity_mapping(df: pd.DataFrame) -> dict[str, str]:

@@ -85,6 +85,8 @@ def profile(df: pd.DataFrame) -> pd.DataFrame:
     n = len(df)
     for col in df.columns:
         s = df[col]
+        if isinstance(s, pd.DataFrame):  # tekrar eden kolon adı: ilkini al
+            s = s.iloc[:, 0]
         missing = int(s.isna().sum())
         neg = int((pd.to_numeric(s, errors="coerce") < 0).sum()) if kind_of(col) == "numeric" else 0
         top = s.dropna().astype(str).value_counts().head(3)
