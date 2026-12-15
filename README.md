@@ -41,6 +41,19 @@ tanımlıdır; ad eşleşmesi büyük/küçük harf ve Türkçe karakter farklar
 - Kullanılan eşleştirme `data/column_map.json` dosyasına kaydedilir.
 - Tanınmayan sefer durumları "tamamlandı" sayılır ve konsolda uyarı olarak yazılır.
 
+## Veri temizliği
+
+Dashboard'da ham Excel yüklediğinizde "Veri temizliği ve standartlaştırma" bölümü açılır:
+
+- **Profil:** her alan için eksik değer, benzersiz değer, negatif değer ve en sık değerler.
+- **Tam tekrar satırları silme:** kullanılan alanlara göre tekrar satırlar.
+- **Metin standardizasyonu:** boşluk, büyük/küçük harf ve aynı yerin farklı yazımlarını (ör. "BOSTANCI", " Bostancı ") tek biçime getirir.
+- **Eksik değerler, alan bazında:** olduğu gibi bırak, satırı sil, 0 ile doldur, sabit değerle doldur, medyan veya en sık değerle doldur (alanın türüne göre uygun seçenekler gösterilir).
+- **Kuralları kaydetme ve yükleme:** kuralları JSON olarak indirip sonraki veri için tekrar yükleyebilirsiniz. Böylece her seferinde aynı standart uygulanır.
+- **Temiz ham veriyi CSV olarak indirme.**
+
+Komut satırında: `python run_pipeline.py data/raw/DOSYA.xlsx --rules kurallar.json`
+
 ## Yeni veri geldiğinde
 
 1. Ham Excel dosyasını `data/raw/` klasörüne koyun.

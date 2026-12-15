@@ -112,3 +112,31 @@ def test_unknown_status_is_reported():
     raw.loc[0, "seferdurumu"] = "Bekliyor"
     c = build_clean(raw)
     assert "Bekliyor" in c.attrs["bilinmeyen_durum_degerleri"]
+
+
+def test_cleaning_rules_fill_drop_and_standardize():
+    from pipeline.quality import apply_rules, default_rules
+    raw = _raw()
+    raw.loc[1, "gemi"] = None
+    raw.loc[2, "toplamucret"] = None
+    raw.loc[0, "kalkisiskelesi"] = "  BOSTANCI "
+    raw.loc[1, "kalkisiskelesi"] = "Bostancı"
+    from pipeline.clean import to_internal, identity_mapping
+    inter = to_internal(raw)
+    cleaned, log = apply_rules(inter, default_rules())
+    assert cleaned.kalkis.str.strip().eq(cleaned.kalkis).all()
+    assert cleaned.gemi.notna().all()
+    assert cleaned.ucret.notna().all()
+    rules = default_rules()
+    rules["columns"]["ucret"] = {"action": "drop"}
+    cleaned2, _ = apply_rules(inter, rules)
+    assert len(cleaned2) < len(cleaned)
+
+
+def test_cleaning_does_not_break_standard_result():
+    from pipeline.clean import to_internal, identity_mapping
+    from pipeline.quality import apply_rules, default_rules
+    inter = to_internal(_raw())
+    cleaned, _ = apply_rules(inter, default_rules())
+    c = build_clean(cleaned, identity_mapping(cleaned))
+    assert len(c) == 3

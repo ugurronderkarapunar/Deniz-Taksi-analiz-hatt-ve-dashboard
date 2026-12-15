@@ -144,3 +144,14 @@ def load_clean_csv(path: str) -> pd.DataFrame:
     df = pd.read_csv(path, parse_dates=["tarih"])
     df["sefer_id"] = df["sefer_id"].astype(str)
     return df
+
+
+def to_internal(raw: pd.DataFrame, mapping: dict[str, str] | None = None) -> pd.DataFrame:
+    """Ham tabloyu yalnızca eşleşen kolonlarla ve iç adlarla döndürür (temizlik için)."""
+    m = resolve_mapping(raw, mapping)
+    return raw[list(m.values())].rename(columns={v: k for k, v in m.items()})
+
+
+def identity_mapping(df: pd.DataFrame) -> dict[str, str]:
+    """İç adlı bir tablo için birebir eşleştirme."""
+    return {c: c for c in df.columns}

@@ -18,8 +18,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from pipeline import analysis as an
-from pipeline.clean import MappingError, build_clean, load_clean_csv, read_raw, resolve_mapping
+import json
+
+from pipeline.clean import MappingError, build_clean, identity_mapping, load_clean_csv, read_raw, resolve_mapping, to_internal
 from pipeline.excel_export import build_workbook
+from pipeline.quality import ACTION_LABELS, ACTIONS_BY_KIND, apply_rules, default_rules, duplicate_count, kind_of, profile, validate_rules
 from pipeline.schema import FIELD_LABELS, FIELDS
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -86,31 +89,115 @@ def get_clean() -> pd.DataFrame | None:
 
 
 def clean_from_uploaded_excel(data: bytes) -> pd.DataFrame | None:
-    """Yüklenen Excel'i işler. Kolonlar otomatik eşleşmezse seçim kutuları gösterir."""
+    """Yüklenen Excel'i işler: kolon eşleştirme, veri temizliği, sonra sefer düzeyi tablo."""
     raw = raw_from_upload(data)
     try:
         resolve_mapping(raw, st.session_state.get("user_map"))
     except MappingError as e:
-        st.error(f"Dosyadaki kolonlar tanınamadı. Eksik alanları aşağıdan seçin: {', '.join(e.missing)}")
-        st.sidebar.markdown("**Kolon eşleştirme**")
-        options = [""] + list(raw.columns)
-        chosen = dict(st.session_state.get("user_map", {}))
-        for field in FIELDS:
-            if field in e.missing or field in chosen:
-                current = chosen.get(field, "")
-                idx = options.index(current) if current in options else 0
-                pick = st.sidebar.selectbox(FIELD_LABELS.get(field, field), options, index=idx,
-                                            key=f"map_{field}")
-                if pick:
-                    chosen[field] = pick
-                else:
-                    chosen.pop(field, None)
-        if st.sidebar.button("Eşleştirmeyi uygula"):
-            st.session_state["user_map"] = chosen
+        return mapping_prompt(raw, e)
+    internal = to_internal(raw, st.session_state.get("user_map"))
+    rules = st.session_state.get("rules", default_rules())
+    return cleaning_panel(internal, rules)
+
+
+def mapping_prompt(raw: pd.DataFrame, e: MappingError) -> None:
+    st.error(f"Dosyadaki kolonlar tanınamadı. Eksik alanları aşağıdan seçin: {', '.join(FIELD_LABELS.get(m, m) for m in e.missing)}")
+    st.sidebar.markdown("**Kolon eşleştirme**")
+    options = [""] + list(raw.columns)
+    chosen = dict(st.session_state.get("user_map", {}))
+    for field in FIELDS:
+        if field in e.missing or field in chosen:
+            current = chosen.get(field, "")
+            idx = options.index(current) if current in options else 0
+            pick = st.sidebar.selectbox(FIELD_LABELS.get(field, field), options, index=idx, key=f"map_{field}")
+            if pick:
+                chosen[field] = pick
+            else:
+                chosen.pop(field, None)
+    if st.sidebar.button("Eşleştirmeyi uygula"):
+        st.session_state["user_map"] = chosen
+        st.rerun()
+    return None
+
+
+@st.cache_data(show_spinner="Temizlik uygulanıyor…")
+def run_cleaning(internal: pd.DataFrame, rules_json: str):
+    rules = json.loads(rules_json)
+    cleaned, log = apply_rules(internal, rules)
+    clean = build_clean(cleaned, identity_mapping(cleaned))
+    return cleaned, log, clean
+
+
+def cleaning_panel(internal: pd.DataFrame, rules: dict) -> pd.DataFrame | None:
+    """Veri temizliği bölümü: profil, kurallar formu, günlük ve indirmeler."""
+    with st.expander("Veri temizliği ve standartlaştırma", expanded=True):
+        st.caption("Ham veri üzerinde kuralları seçin, 'Temizliği uygula' deyin. Dashboard ve Excel çıktısı "
+                   "bu temiz veriyi kullanır. Varsayılan kurallar önceki sonuçları aynen üretir.")
+        st.markdown("**Profil (ham veri)**")
+        st.dataframe(profile(internal), use_container_width=True, hide_index=True)
+        st.caption(f"Tam tekrar satır sayısı (kullanılan alanlara göre): {duplicate_count(internal):,}")
+
+        present = [f for f in FIELDS if f in internal.columns]
+        with st.form("cleaning_form"):
+            c1, c2 = st.columns(2)
+            dup = c1.checkbox("Tam tekrar satırları sil", value=rules.get("drop_duplicates", True))
+            std = c2.checkbox("Metinleri standartlaştır (boşluk, büyük/küçük harf)",
+                              value=rules.get("standardize_text", True))
+            numeric_present = [f for f in present if kind_of(f) == "numeric"]
+            neg = st.multiselect("Negatif değerleri boş say (sayısal alanlar)", numeric_present,
+                                 default=[f for f in rules.get("negative_to_nan", []) if f in numeric_present],
+                                 format_func=lambda f: FIELD_LABELS.get(f, f))
+            st.markdown("**Eksik değer işlemi, alan bazında**")
+            new_cols = {}
+            cur_cols = rules.get("columns", {})
+            grid = st.columns(3)
+            for i, field in enumerate(present):
+                allowed = ACTIONS_BY_KIND[kind_of(field)]
+                cfg = cur_cols.get(field, {"action": "keep"})
+                cur_action = cfg.get("action", "keep") if cfg.get("action", "keep") in allowed else "keep"
+                with grid[i % 3]:
+                    action = st.selectbox(FIELD_LABELS.get(field, field), allowed,
+                                          index=allowed.index(cur_action),
+                                          format_func=lambda a: ACTION_LABELS[a], key=f"act_{field}")
+                    value = None
+                    if action == "const":
+                        raw_val = st.text_input("Sabit değer", value=str(cfg.get("value", "")), key=f"val_{field}")
+                        if kind_of(field) == "numeric":
+                            try:
+                                value = float(raw_val.replace(",", "."))
+                                value = int(value) if value.is_integer() else value
+                            except ValueError:
+                                value = 0
+                        else:
+                            value = raw_val
+                    new_cols[field] = {"action": action} if value is None else {"action": action, "value": value}
+            submitted = st.form_submit_button("Temizliği uygula")
+
+        if submitted:
+            new_rules = {"drop_duplicates": dup, "standardize_text": std, "negative_to_nan": neg, "columns": new_cols}
+            warnings = validate_rules(new_rules)
+            if warnings:
+                st.warning("; ".join(warnings))
+            st.session_state["rules"] = new_rules
             st.rerun()
-        return None
-    m = resolve_mapping(raw, st.session_state.get("user_map"))
-    return clean_from_raw(raw, tuple(sorted(m.items())))
+
+        cols_btn = st.columns(2)
+        cols_btn[0].download_button("Kuralları indir (JSON)", json.dumps(rules, ensure_ascii=False, indent=2),
+                                    file_name="temizlik_kurallari.json", mime="application/json")
+        up = cols_btn[1].file_uploader("Kural dosyası yükle (JSON)", type=["json"], key="rules_upload")
+        if up is not None:
+            st.session_state["rules"] = json.loads(up.getvalue().decode("utf-8"))
+            st.rerun()
+
+        cleaned, log, clean = run_cleaning(internal, json.dumps(rules, sort_keys=True))
+        st.markdown("**Temizlik günlüğü**")
+        for line in log:
+            st.markdown(f"- {line}")
+        st.caption(f"Temiz sefer sayısı: {len(clean):,}")
+        st.download_button("Temiz ham veriyi CSV indir (sefer düzeyi değil)",
+                           cleaned.to_csv(index=False).encode("utf-8-sig"),
+                           file_name="temiz_ham_veri.csv", mime="text/csv")
+    return clean
 
 
 # ------------------------------------------------------------------ yardımcılar
