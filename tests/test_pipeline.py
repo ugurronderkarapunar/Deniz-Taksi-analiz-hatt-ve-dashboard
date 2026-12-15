@@ -1,0 +1,71 @@
+"""Temel kontroller: temizleme kuralları ve toplamların tutarlılığı.
+
+Çalıştırma:  pytest -q
+"""
+import numpy as np
+import pandas as pd
+
+from pipeline import analysis as an
+from pipeline.clean import build_clean
+
+
+def _raw():
+    rows = [
+        # tamamlanan sefer, iki ödeme satırı (aynı travelid)
+        dict(travelid="A", seferdurumu="Tamamlandı", toplamucret=100.0, iademiktarı=0.0, yolcusayisi=2,
+             tahminikalkiszamani=pd.Timestamp("2025-03-01 08:30"), kalkisiskelesi="Bostancı",
+             varisiskelesi="Büyükada", gemi="G1", garantormu=0, iptalnedeni=None, yolculuktipi="Tekli",
+             ),
+        dict(travelid="A", seferdurumu="Tamamlandı", toplamucret=100.0, iademiktarı=0.0, yolcusayisi=2,
+             tahminikalkiszamani=pd.Timestamp("2025-03-01 08:30"), kalkisiskelesi="Bostancı",
+             varisiskelesi="Büyükada", gemi="G1", garantormu=0, iptalnedeni=None, yolculuktipi="Tekli",
+             ),  # tam tekrar, düşmeli
+        # iptal, tam iade
+        dict(travelid="B", seferdurumu="İptal edildi", toplamucret=200.0, iademiktarı=200.0, yolcusayisi=0,
+             tahminikalkiszamani=pd.Timestamp("2025-03-02 17:00"), kalkisiskelesi="Büyükada",
+             varisiskelesi="Bostancı", gemi="G2", garantormu=0, iptalnedeni="Hava Muhalefeti", yolculuktipi="Paylaşımlı"),
+        # iptal, iade fazla (ücretle sınırlanmalı)
+        dict(travelid="C", seferdurumu="İskele İptali", toplamucret=50.0, iademiktarı=80.0, yolcusayisi=1,
+             tahminikalkiszamani=pd.Timestamp("2025-03-03 09:00"), kalkisiskelesi="Kınalıada",
+             varisiskelesi="Bostancı", gemi="G2", garantormu=0, iptalnedeni=None, yolculuktipi="Tekli"),
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_duplicates_removed_and_one_row_per_trip():
+    c = build_clean(_raw())
+    assert len(c) == 3
+    assert c.sefer_id.is_unique
+
+
+def test_refund_capped_at_fare_and_loss_computed():
+    c = build_clean(_raw()).set_index("sefer_id")
+    assert c.loc["C", "iade_tutari"] == 50.0           # 80 iade, 50 ücretle sınırlı
+    assert c.loc["C", "kayip_gelir"] == 50.0
+    assert c.loc["B", "kayip_gelir"] == 200.0
+    assert c.loc["A", "kayip_gelir"] == 0.0
+
+
+def test_line_is_unordered_pair():
+    c = build_clean(_raw()).set_index("sefer_id")
+    assert c.loc["A", "hat"] == c.loc["B", "hat"] == "Bostancı – Büyükada"
+
+
+def test_summary_identities():
+    c = build_clean(_raw())
+    s = an.summary(c)
+    assert s["sefer"] == s["tamam"] + s["iptal"]
+    assert np.isclose(s["potansiyel"], s["gelir"] + s["iptal_tutari"])
+    assert np.isclose(s["net_gelir"], s["gelir"] + s["tutulan"])
+    assert np.isclose(s["kayip"] + s["tutulan"], s["iptal_tutari"])
+
+
+def test_forecast_months_and_scenarios():
+    c = build_clean(_raw())
+    P = an.default_params(c)
+    fc = an.forecast_system(c, P)
+    assert list(fc["Yıl-Ay"])[:2] == ["2026-11", "2026-12"]
+    assert len(fc) == 14
+    iy = an.scenario(P, "iyi")
+    assert iy["fare"] == 0.05
+    assert iy["cr"] <= P["cr"]

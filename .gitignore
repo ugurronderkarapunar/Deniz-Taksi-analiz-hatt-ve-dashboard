@@ -1,0 +1,8 @@
+# Ham veri kişisel bilgi içerir: asla commit edilmez
+data/raw/
+data/processed/
+outputs/
+__pycache__/
+*.pyc
+.venv/
+.streamlit/secrets.toml

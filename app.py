@@ -1,0 +1,398 @@
+"""Deniz Taksi – Streamlit dashboard.
+
+Çalıştırma:
+    streamlit run app.py
+
+Veri kaynağı (öncelik sırasıyla):
+  1. Kenar çubuğuna yüklenen ham Excel dosyası (aynı işleme hattı çalışır),
+  2. Kenar çubuğuna yüklenen temiz CSV (temiz_veri.csv.gz),
+  3. data/processed/temiz_veri.csv.gz (run_pipeline.py üretir).
+"""
+from __future__ import annotations
+
+import pathlib
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from pipeline import analysis as an
+from pipeline.clean import build_clean, load_clean_csv, read_raw
+from pipeline.excel_export import build_workbook
+
+ROOT = pathlib.Path(__file__).resolve().parent
+PROCESSED = ROOT / "data" / "processed" / "temiz_veri.csv.gz"
+WEATHER = ROOT / "data" / "weather_notes.csv"
+RED, TEAL, NAVY, AMBER, INDIGO = "#e0565b", "#0f9d8a", "#1f3a5f", "#f2a33a", "#4f6bed"
+
+st.set_page_config(page_title="Deniz Taksi – Sefer ve Gelir Dashboard", page_icon="🚢", layout="wide")
+
+
+# ------------------------------------------------------------------ veri
+
+@st.cache_data(show_spinner="Ham veri işleniyor…")
+def clean_from_upload(file_bytes: bytes, name: str) -> pd.DataFrame:
+    import io
+    raw = read_raw(io.BytesIO(file_bytes))
+    return build_clean(raw)
+
+
+@st.cache_data(show_spinner=False)
+def clean_from_csv_bytes(file_bytes: bytes) -> pd.DataFrame:
+    import io
+    df = pd.read_csv(io.BytesIO(file_bytes), parse_dates=["tarih"], compression="infer")
+    df["sefer_id"] = df["sefer_id"].astype(str)
+    return df
+
+
+@st.cache_data(show_spinner=False)
+def load_default() -> pd.DataFrame | None:
+    if PROCESSED.exists():
+        return load_clean_csv(str(PROCESSED))
+    return None
+
+
+@st.cache_data(show_spinner=False)
+def load_notes() -> pd.DataFrame:
+    return pd.read_csv(WEATHER) if WEATHER.exists() else pd.DataFrame(columns=["tarih", "durum", "metin"])
+
+
+@st.cache_data(show_spinner="Excel hazırlanıyor…")
+def excel_bytes(clean: pd.DataFrame) -> bytes:
+    return build_workbook(clean, load_notes())
+
+
+def get_clean() -> pd.DataFrame | None:
+    st.sidebar.header("Veri")
+    up = st.sidebar.file_uploader("Ham Excel (.xlsx) veya temiz CSV", type=["xlsx", "csv", "gz"])
+    if up is not None:
+        data = up.getvalue()
+        if up.name.lower().endswith(".xlsx"):
+            return clean_from_upload(data, up.name)
+        return clean_from_csv_bytes(data)
+    df = load_default()
+    if df is None:
+        st.info("Veri bulunamadı. Kenar çubuğundan ham Excel dosyasını yükleyin veya "
+                "`python run_pipeline.py data/raw/<dosya>.xlsx` komutunu çalıştırın.")
+    else:
+        st.sidebar.caption(f"Kaynak: data/processed/temiz_veri.csv.gz · {len(df):,} sefer")
+    return df
+
+
+# ------------------------------------------------------------------ yardımcılar
+
+def fmt_tl(x: float) -> str:
+    return f"{x:,.0f}".replace(",", ".") + " ₺"
+
+
+def fmt_m(x: float) -> str:
+    return f"{x/1e6:,.2f} M ₺".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def fmt_int(x) -> str:
+    return f"{int(round(x)):,}".replace(",", ".")
+
+
+def pct(x: float) -> str:
+    return f"{x*100:,.1f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def delta_txt(cur: float, prev: float | None, is_pp: bool = False) -> str | None:
+    if prev is None or prev == 0:
+        return None
+    if is_pp:
+        d = (cur - prev) * 100
+        return f"{d:+.1f} puan".replace(".", ",")
+    return f"{(cur - prev) / prev * 100:+.1f}%".replace(".", ",")
+
+
+def plot_layout(fig: go.Figure, height: int = 340) -> go.Figure:
+    fig.update_layout(height=height, margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=1.1),
+                      plot_bgcolor="white", paper_bgcolor="white", font=dict(family="Arial"))
+    fig.update_yaxes(gridcolor="#eef1f7")
+    return fig
+
+
+# ------------------------------------------------------------------ bölümler
+
+def header(c_all: pd.DataFrame):
+    s = an.summary(c_all)
+    st.markdown(
+        f"<h2 style='margin-bottom:0'>Deniz Taksi · Sefer, İptal ve Gelir Dashboard</h2>"
+        f"<div style='color:#6b7385'>{s['bas']} – {s['son']} · {fmt_int(s['sefer'])} sefer · "
+        f"{fmt_int(s['hat_sayisi'])} hat · {fmt_int(s['gun_sayisi'])} çalışma günü</div>",
+        unsafe_allow_html=True)
+
+
+def kpis(c_all: pd.DataFrame, year: str):
+    cur = an.summary(c_all if year == "Tümü" else c_all[c_all.yil == int(year)])
+    prev = None
+    if year != "Tümü" and (c_all.yil == int(year) - 1).any():
+        prev = an.summary(c_all[c_all.yil == int(year) - 1])
+    cols = st.columns(4)
+    cols[0].metric("Toplam sefer", fmt_int(cur["sefer"]),
+                   f"{cur['tamam']:,} tamamlandı".replace(",", "."))
+    cols[1].metric("Tamamlanan gelir", fmt_m(cur["gelir"]),
+                   delta_txt(cur["gelir"], prev["gelir"] if prev else None))
+    cols[2].metric("İptal edilen sefer", fmt_int(cur["iptal"]),
+                   delta_txt(cur["oran"], prev["oran"] if prev else None, is_pp=True) if prev else f"oran {pct(cur['oran'])}",
+                   delta_color="inverse")
+    cols[3].metric("İşletme kaybı (iade)", fmt_m(cur["kayip"]),
+                   delta_txt(cur["kayip"], prev["kayip"] if prev else None), delta_color="inverse")
+    cols = st.columns(4)
+    cols[0].metric("İptal tutarı (brüt)", fmt_m(cur["iptal_tutari"]),
+                   delta_txt(cur["iptal_tutari"], prev["iptal_tutari"] if prev else None))
+    cols[1].metric("İptallerde kalan", fmt_m(cur["tutulan"]))
+    cols[2].metric("Gerçekleşen net gelir", fmt_m(cur["net_gelir"]),
+                   delta_txt(cur["net_gelir"], prev["net_gelir"] if prev else None))
+    cols[3].metric("Kaybı önleseydi ek gelir", fmt_m(cur["kayip"]),
+                   f"potansiyel {fmt_m(cur['potansiyel'])}")
+    if year != "Tümü" and year in ("2023", "2026"):
+        st.caption("Bu yıl kısmi yıldır; önceki yıl karşılaştırması yanıltıcı olabilir.")
+
+
+def charts_top(c: pd.DataFrame, c_all: pd.DataFrame, year: str):
+    left, right = st.columns(2)
+    m = an.monthly_table(c)
+    fig = go.Figure()
+    fig.add_bar(x=m["Yıl-Ay"], y=m["Tamamlanan"], name="Tamamlanan", marker_color=TEAL)
+    fig.add_bar(x=m["Yıl-Ay"], y=m["İptal"], name="İptal", marker_color=RED)
+    fig.update_layout(barmode="stack")
+    left.subheader("Aylık seferler")
+    left.plotly_chart(plot_layout(fig), use_container_width=True)
+
+    lines = an.lines_table(c).head(10)
+    fig = go.Figure()
+    fig.add_bar(y=lines["Hat"], x=lines["Tamamlanan"], name="Tamamlanan", orientation="h", marker_color=NAVY)
+    fig.add_bar(y=lines["Hat"], x=lines["İptal"], name="İptal", orientation="h", marker_color=AMBER)
+    fig.update_layout(barmode="stack")
+    fig.update_yaxes(autorange="reversed")
+    right.subheader("En çok sefer yapılan 10 hat")
+    right.plotly_chart(plot_layout(fig), use_container_width=True)
+
+
+def charts_mid(c_all: pd.DataFrame):
+    left, right = st.columns(2)
+    r = an.reasons_table(c_all)
+    r = r[r["Kayıp (TL)"] > 0]
+    fig = go.Figure(go.Bar(
+        y=r["İptal nedeni"], x=(r["Kayıp (TL)"] / 1e6).round(2), orientation="h",
+        marker_color=["#b9c1d3" if n == "Belirtilmemiş" else RED for n in r["İptal nedeni"]],
+        text=[f"{fmt_int(n)} sefer" for n in r["İptal"]], textposition="auto"))
+    fig.update_yaxes(autorange="reversed")
+    fig.update_xaxes(title="Milyon ₺")
+    left.subheader("İptal nedenlerine göre kayıp")
+    left.caption("Tüm dönem. 'Belirtilmemiş' en büyük kalem: kayıt sorunu.")
+    left.plotly_chart(plot_layout(fig), use_container_width=True)
+
+    wd = an.weekday_table(c_all)
+    fig = go.Figure(go.Bar(x=wd.haftanin_gunu, y=wd.iptal_orani * 100,
+                           marker_color=[INDIGO if g in ("Cmt", "Paz") else "#9aa6c4" for g in wd.haftanin_gunu],
+                           text=[f"{v*100:.1f}%" for v in wd.iptal_orani], textposition="outside"))
+    fig.update_yaxes(ticksuffix="%")
+    right.subheader("Haftanın gününe göre iptal oranı")
+    right.caption("Tüm dönem.")
+    right.plotly_chart(plot_layout(fig), use_container_width=True)
+
+
+def weekly_section(c: pd.DataFrame):
+    w = an.weekly_table(c)
+    notes = load_notes()
+    hover = []
+    for start in w.hafta_baslangic:
+        end = start + pd.Timedelta(days=6)
+        rows = notes[(pd.to_datetime(notes.tarih) >= start) & (pd.to_datetime(notes.tarih) <= end)]
+        hover.append("<br>".join(f"Hava {r.tarih}: {r.durum}" for r in rows.itertuples()) or "")
+    fig = go.Figure()
+    fig.add_bar(x=w.hafta_baslangic, y=w.iptal, name="İptal (sefer)", marker_color=RED,
+                customdata=hover, hovertemplate="%{x|%d %b %Y}<br>İptal: %{y}<br>%{customdata}<extra></extra>")
+    fig.add_scatter(x=w.hafta_baslangic, y=w.iptal_orani * 100, name="İptal oranı (%)", yaxis="y2",
+                    mode="lines", line=dict(color=NAVY))
+    fig.update_layout(yaxis2=dict(overlaying="y", side="right", ticksuffix="%", showgrid=False))
+    st.subheader("Haftalık iptal ve oran")
+    st.caption("Üzerine gelince o haftadaki hava uyarılı günler görünür (haber kaynaklı, ölçüm değil).")
+    st.plotly_chart(plot_layout(fig, 360), use_container_width=True)
+
+
+def heat_section(c: pd.DataFrame):
+    tot, can = an.heat_matrix(c)
+    rate = (can / tot.replace(0, np.nan)).fillna(0)
+    text = [[f"{int(round(v*100))}" if tot.iloc[i, j] else "" for j, v in enumerate(rate.iloc[i])]
+            for i in range(rate.shape[0])]
+    hover = [[f"{tot.index[i]} {j}:00 · {tot.iloc[i, j]} sefer · {can.iloc[i, j]} iptal ({rate.iloc[i, j]*100:.1f}%)"
+              for j in range(rate.shape[1])] for i in range(rate.shape[0])]
+    fig = go.Figure(go.Heatmap(z=rate.values * 100, x=[f"{h}:00" for h in rate.columns], y=rate.index,
+                               colorscale=[[0, "#f4f6fb"], [1, RED]], zmin=0, zmax=30,
+                               text=text, texttemplate="%{text}", hovertext=hover, hoverinfo="text",
+                               colorbar=dict(title="%")))
+    st.subheader("Saat × gün iptal ısı haritası")
+    st.caption("Hücre sayısı iptal yüzdesidir. Seçili yıla göre güncellenir.")
+    st.plotly_chart(plot_layout(fig, 320), use_container_width=True)
+
+
+def lines_section(c: pd.DataFrame, year: str):
+    st.subheader("Hatlar")
+    q = st.text_input("Hat ara", placeholder="ör. Bostancı, Büyükada")
+    tbl = an.lines_table(c)
+    if q:
+        tbl = tbl[tbl["Hat"].str.contains(q, case=False, regex=False)]
+    show = tbl.copy()
+    show["İptal oranı"] = show["İptal oranı"] * 100
+    st.dataframe(
+        show, use_container_width=True, hide_index=True, height=420,
+        column_config={
+            "İptal oranı": st.column_config.ProgressColumn("İptal oranı", format="%.1f%%", min_value=0, max_value=30),
+            "Tamamlanan gelir (TL)": st.column_config.NumberColumn(format="%d ₺"),
+            "Kayıp (TL)": st.column_config.NumberColumn(format="%d ₺"),
+        })
+    st.download_button("CSV indir (filtreli liste)", tbl.to_csv(index=False, sep=";").encode("utf-8-sig"),
+                       file_name=f"hatlar_{year}.csv", mime="text/csv")
+
+
+def reasons_year_section(c_all: pd.DataFrame):
+    st.subheader("Neden kayıt kalitesi (yıl bazında)")
+    st.caption("İptal nedeni boş (Belirtilmemiş) kayıtların payı. Kayıplar TL cinsindendir.")
+    t = an.reasons_by_year(c_all).copy()
+    t["Boş oranı"] = t["Boş oranı"] * 100
+    st.dataframe(t, use_container_width=True, hide_index=True,
+                 column_config={"Boş oranı": st.column_config.NumberColumn(format="%.1f%%"),
+                                "Boş nedenli kayıp (TL)": st.column_config.NumberColumn(format="%d ₺"),
+                                "Toplam kayıp (TL)": st.column_config.NumberColumn(format="%d ₺")})
+
+
+def weather_section(c_all: pd.DataFrame):
+    st.subheader("İptal olan günler ve hava durumu")
+    st.warning("Dosyada hava durumu verisi yoktur. Aşağıdaki bilgiler haberlerdeki MGM/AKOM tahmin ve "
+               "uyarılarından derlenmiştir; ölçülmüş istasyon verisi değildir. Tahminler iptal sayısını her zaman "
+               "açıklamaz; 'Uyumsuz' günlerde iptal nedeni operasyonel olabilir.")
+    wx = an.weather_table(c_all, load_notes())
+    show = wx[["tarih", "iptal", "hava", "emniyet", "deniz_trafigi", "iskele", "kayip", "durum", "metin"]].copy()
+    show.columns = ["Tarih", "İptal", "Hava", "Emniyet", "Deniz trafiği", "İskele", "Kayıp (TL)", "Uyum",
+                    "Hava durumu (haber kaynaklı)"]
+    st.dataframe(show, use_container_width=True, hide_index=True,
+                 column_config={"Kayıp (TL)": st.column_config.NumberColumn(format="%d ₺"),
+                                "Hava durumu (haber kaynaklı)": st.column_config.TextColumn(width="large")})
+
+
+def vessels_section(c_all: pd.DataFrame):
+    st.subheader("Gemiler (iptal oranına göre)")
+    v = an.vessels_table(c_all).copy()
+    v["oran"] = v["oran"] * 100
+    st.dataframe(v, use_container_width=True, hide_index=True,
+                 column_config={"oran": st.column_config.NumberColumn("İptal oranı", format="%.1f%%"),
+                                "kayip": st.column_config.NumberColumn("Kayıp (TL)", format="%d ₺")})
+
+
+# ------------------------------------------------------------------ tahmin
+
+FC_KEYS = {"growth": "fc_growth", "cr": "fc_cr", "fare": "fc_fare", "ref": "fc_ref"}
+
+
+def set_params(p: dict):
+    st.session_state[FC_KEYS["growth"]] = float(round(p["growth"], 2))
+    st.session_state[FC_KEYS["cr"]] = float(round(p["cr"] * 100, 1))
+    st.session_state[FC_KEYS["fare"]] = int(round(p["fare"] * 100))
+    st.session_state[FC_KEYS["ref"]] = int(round(p["ref"] * 100))
+
+
+def forecast_section(c_all: pd.DataFrame):
+    st.subheader("2027 tahmini (basit model)")
+    st.caption("Yöntem: her ayın tahmini, bir yıl önceki aynı ayın değerinin büyüme çarpanıyla çarpılmasıyla bulunur. "
+               "Mevsimsellik korunur. Operasyon, hava ve fiyat değişiklikleri hesaba katılmaz.")
+    D = an.default_params(c_all)
+    if FC_KEYS["growth"] not in st.session_state:
+        set_params(D)
+
+    b1, b2, b3, b4 = st.columns(4)
+    b1.button("Temel", on_click=set_params, args=(D,), use_container_width=True)
+    b2.button("İyimser", on_click=set_params, args=(an.scenario(D, "iyi"),), use_container_width=True)
+    b3.button("Kötümser", on_click=set_params, args=(an.scenario(D, "kotu"),), use_container_width=True)
+    b4.button("Varsayılana dön", on_click=set_params, args=(D,), use_container_width=True)
+
+    s1, s2, s3, s4 = st.columns(4)
+    growth = s1.slider("Sefer büyüme çarpanı (yıllık)", 0.5, 1.5, step=0.01, key=FC_KEYS["growth"])
+    cr = s2.slider("İptal oranı (%)", 2.0, 30.0, step=0.1, key=FC_KEYS["cr"])
+    fare = s3.slider("Bilet fiyatı artışı (%)", -10, 50, step=1, key=FC_KEYS["fare"])
+    ref = s4.slider("İade oranı (iptal tutarının %)", 0, 100, step=1, key=FC_KEYS["ref"])
+    P = {**D, "growth": growth, "cr": cr / 100, "fare": fare / 100, "ref": ref / 100}
+
+    tot = an.forecast_totals(c_all, P)
+    k = st.columns(5)
+    k[0].metric("2026 yıl sonu tahmini sefer", fmt_int(tot["t26_yil_sonu"]))
+    k[1].metric("2027 tahmini tamamlanan", fmt_int(tot["t27"]), f"çarpan {growth:.2f}".replace(".", ","))
+    k[2].metric("2027 tahmini gelir", fmt_m(tot["gelir27"]), f"bilet {fmt_int(tot['fare'])} ₺")
+    k[3].metric("2027 tahmini iptal", fmt_int(tot["i27"]), f"oran {pct(tot['i27']/(tot['t27']+tot['i27']))}")
+    k[4].metric("2027 tahmini kayıp", fmt_m(tot["k27"]))
+
+    m = an.monthly_table(c_all)
+    actual = m[m["Yıl-Ay"] >= "2025-01"]
+    fc = an.forecast_system(c_all, P)
+    last = actual.iloc[-1]
+    fig = go.Figure()
+    fig.add_scatter(x=actual["Yıl-Ay"], y=actual["Tamamlanan"], name="Gerçek tamamlanan",
+                    mode="lines+markers", line=dict(color=TEAL))
+    fig.add_scatter(x=[last["Yıl-Ay"]] + fc["Yıl-Ay"].tolist(),
+                    y=[last["Tamamlanan"]] + fc["Tamamlanan"].tolist(),
+                    name="Tahmin tamamlanan", mode="lines+markers", line=dict(color=TEAL, dash="dash"))
+    fig.add_scatter(x=actual["Yıl-Ay"], y=actual["İptal"], name="Gerçek iptal",
+                    mode="lines+markers", line=dict(color=RED))
+    fig.add_scatter(x=[last["Yıl-Ay"]] + fc["Yıl-Ay"].tolist(),
+                    y=[last["İptal"]] + fc["İptal"].tolist(),
+                    name="Tahmin iptal", mode="lines+markers", line=dict(color=RED, dash="dash"))
+    st.plotly_chart(plot_layout(fig, 360), use_container_width=True)
+    st.caption("Sınırlar: 2023 ve 2026 kısmi yıl olduğu için büyüme Ocak–Ekim 2026 / Ocak–Ekim 2025 "
+               "karşılaştırmasından alınır.")
+
+    st.markdown("**Hat tahmini**")
+    hat = st.selectbox("Hat seçin (boş bırakılırsa tüm sistem)", [""] + sorted(c_all.hat.unique().tolist()))
+    if hat:
+        lf = an.forecast_line(c_all, hat, P)
+        if lf is None:
+            st.info("Bu hat için 2026 verisi yok.")
+        else:
+            cols = st.columns(4)
+            cols[0].metric("Hat 2027 tamamlanan", fmt_int(lf["tamam"]),
+                           f"büyüme {lf['growth']:.2f}".replace(".", ","))
+            cols[1].metric("Hat 2027 iptal", fmt_int(lf["iptal"]), f"oran {pct(P['cr'])}")
+            cols[2].metric("Hat 2027 gelir", fmt_m(lf["gelir"]), f"bilet {fmt_int(lf['fare'])} ₺")
+            cols[3].metric("Hat 2027 kayıp", fmt_m(lf["kayip"]))
+            st.caption("Hat kendi 2026 Ocak–Ekim verisini 12 aya çevirir; mevsimsellik düz varsayılır.")
+
+
+# ------------------------------------------------------------------ ana akış
+
+def main():
+    clean = get_clean()
+    if clean is None:
+        return
+    header(clean)
+
+    st.markdown("---")
+    years = ["Tümü"] + sorted(str(y) for y in clean.yil.unique())
+    year = st.radio("Yıl", years, horizontal=True, label_visibility="collapsed")
+    c = clean if year == "Tümü" else clean[clean.yil == int(year)]
+
+    kpis(clean, year)
+    charts_top(c, clean, year)
+    charts_mid(clean)
+    weekly_section(c)
+    heat_section(c)
+    lines_section(c, year)
+    reasons_year_section(clean)
+    forecast_section(clean)
+    weather_section(clean)
+    vessels_section(clean)
+
+    st.markdown("---")
+    if st.button("Excel çıktısını hazırla"):
+        st.session_state["xlsx_bytes"] = excel_bytes(clean)
+    if "xlsx_bytes" in st.session_state:
+        st.download_button("Excel çıktısını indir (tüm veri)", st.session_state["xlsx_bytes"],
+                           file_name="Deniz_Taksi_Temiz_Veri_ve_Analiz.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    st.caption("Kaynak: Deniz Taksi ham verisi. Veri rezervasyon düzeyinde birleştirilmiştir. "
+               "Kişisel veriler (yolcu adı, telefon, rezervasyon kodu) çıktı ve dashboard'da yer almaz.")
+
+
+main()

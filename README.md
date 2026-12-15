@@ -1,0 +1,80 @@
+# Deniz Taksi – Sefer, İptal ve Gelir Analizi
+
+Ham sefer verisini temizler, iptal ve gelir analizini yapar, standartlaştırılmış
+Excel çıktısını üretir ve Streamlit dashboard'u çalıştırır. Aynı kod her yeni
+veri dosyası için aynı çıktıyı verir; yeniden soru sormaya gerek yoktur.
+
+## Yapı
+
+```
+app.py                  Streamlit dashboard
+run_pipeline.py         Ham Excel → temiz veri → Excel çıktısı
+pipeline/clean.py       Temizleme kuralları (tekrar çıkarma, rezervasyon birleştirme, iade sınırı)
+pipeline/analysis.py    Özet tablolar, iptal analizi, haftalık/ısı, tahmin (sistem ve hat)
+pipeline/excel_export.py Excel çalışma kitabı (Özet, Yıllık, Aylık, Hatlar, İptal Nedenleri, ...)
+data/weather_notes.csv  Haber kaynaklı hava notları (elle derlenir, ölçüm değildir)
+tests/                  Temizleme ve toplam kontrolleri (pytest)
+```
+
+## Kurulum
+
+```bash
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+## Yeni veri geldiğinde
+
+1. Ham Excel dosyasını `data/raw/` klasörüne koyun.
+2. Hattı çalıştırın:
+   ```bash
+   python run_pipeline.py data/raw/DOSYA_ADI.xlsx
+   ```
+   Bu komut `data/processed/temiz_veri.csv.gz` ve `outputs/Deniz_Taksi_Temiz_Veri_ve_Analiz.xlsx` dosyalarını üretir.
+3. Dashboard'u açın:
+   ```bash
+   streamlit run app.py
+   ```
+   Dashboard, işlenmiş veriyi otomatik okur. İsterseniz kenar çubuğundan ham Excel'i doğrudan yükleyebilirsiniz.
+
+Testler:
+```bash
+pytest -q
+```
+
+## Dashboard'da neler var
+
+- Yıl seçici (Tümü, 2023, 2024, 2025, 2026): KPI kartları önceki yıla göre değişimi gösterir.
+- Aylık seferler, en çok sefer yapılan 10 hat, iptal nedenleri, haftanın gününe göre iptal oranı.
+- Haftalık iptal grafiği (hover'da o haftanın hava uyarılı günleri), saat × gün ısı haritası.
+- Hat tablosu: arama, sıralama, filtrelenmiş CSV indirme.
+- Neden kayıt kalitesi (yıl bazında), gemiler, iptal olan günler ve hava notları.
+- 2027 tahmini: büyüme, iptal oranı, bilet artışı ve iade oranı kaydırıcıları; Temel, İyimser, Kötümser senaryolar; hat seçerek hat tahmini.
+- Excel çıktısını indirme düğmesi.
+
+## Tanımlar
+
+- **Sefer:** Bir rezervasyon (`travelid`). Ham dosyada bir sefer birden fazla satırda (ödeme ve iade hareketleri) geçer; burada tek satır sayılır.
+- **Kayıp:** İptal edilen seferlerde müşteriye iade edilen tutar.
+- **Potansiyel ek gelir:** İptaller olmasaydı kazanılacak tutar (kayba eşittir).
+- **Hat:** İki yönlü iskele çifti (ör. Bostancı – Büyükada) tek hat sayılır.
+- **Tahmin:** Her ayın tahmini, bir yıl önceki aynı ayın değerinin büyüme çarpanıyla çarpılmasıdır. Büyüme, Ocak–Ekim 2026 ile Ocak–Ekim 2025 karşılaştırmasından alınır. Basit bir modeldir; operasyon, hava ve fiyat değişikliklerini hesaba katmaz.
+
+## Hava durumu hakkında
+
+Ham veride hava durumu yoktur. `data/weather_notes.csv` dosyasındaki notlar haberlerdeki
+MGM/AKOM tahmin ve uyarılarından derlenmiştir; ölçülmüş istasyon verisi değildir.
+Yalnızca en çok iptal edilen günler kontrol edilmiştir. Yeni bir gün eklemek için CSV'ye satır ekleyin.
+
+## Gizlilik
+
+Ham veri yolcu adı, telefon ve rezervasyon kodu gibi kişisel bilgiler içerir.
+`data/raw/` ve `data/processed/` klasörleri `.gitignore` ile repoya girmez. Çıktı
+dosyalarında ve dashboard'da bu alanlar yer almaz. Repoya veri eklemeyin.
+
+## Yayınlama (Streamlit)
+
+Repo GitHub'a yüklendikten sonra [Streamlit Community Cloud](https://share.streamlit.io)
+üzerinden bağlayabilirsiniz: "New app" → repo → ana dosya `app.py`. Ham veri ve işlenmiş
+veri repoda yer almaz; bulut sürümünde veriyi kenar çubuğundan ham Excel olarak yüklersiniz.
