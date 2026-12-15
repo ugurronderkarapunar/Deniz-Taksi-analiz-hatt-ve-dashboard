@@ -452,7 +452,9 @@ def forecast_section(c_all: pd.DataFrame):
     k[0].metric("2026 yıl sonu tahmini sefer", fmt_int(tot["t26_yil_sonu"]))
     k[1].metric("2027 tahmini tamamlanan", fmt_int(tot["t27"]), f"çarpan {growth:.2f}".replace(".", ","))
     k[2].metric("2027 tahmini gelir", fmt_m(tot["gelir27"]), f"bilet {fmt_int(tot['fare'])} ₺")
-    k[3].metric("2027 tahmini iptal", fmt_int(tot["i27"]), f"oran {pct(tot['i27']/(tot['t27']+tot['i27']))}")
+    denom = tot["t27"] + tot["i27"]  # sıfıra bölmeyi önle (ör. veri eksik ya da tahmin 0 çıkarsa)
+    iptal_oran = f"oran {pct(tot['i27'] / denom)}" if denom > 0 else "oran hesaplanamadı"
+    k[3].metric("2027 tahmini iptal", fmt_int(tot["i27"]), iptal_oran)
     k[4].metric("2027 tahmini kayıp", fmt_m(tot["k27"]))
 
     m = an.monthly_table(c_all)
