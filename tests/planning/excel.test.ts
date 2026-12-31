@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { donguNotlardan, gunDurumu, kayitEtiketi } from "@/lib/planning/cycle";
 import { nobetVeSekizBes } from "@/lib/planning/duty";
 import { uygunluk } from "@/lib/planning/eligibility";
+import { exceldenPlan } from "@/lib/data/excel-aktar";
 import { benzerAdlar, excelOku } from "@/lib/planning/excel";
 import { hucreAdiEslesir } from "@/lib/planning/text";
 import { kisi, temelVeri } from "./fixture";
@@ -134,6 +135,22 @@ describe("excel", () => {
         { tarih: "2026-03-03", metin: "2.GÜNDÜZ KUMKAPI" },
       ]),
     ).toEqual({ baslangic: "2026-03-02", etiket: "1.GÜNDÜZ" });
+  });
+
+  it("8-5 notları ve hafta izni kişiyi döngülü yapmaz", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Ad Soyad", "Not", 46083, 46084, 46085, 46086, 46087],
+        ["Deneme Sekiz", "", "8-5", "8-5", "8-5", "8-5", "HAFTA İZNİ"],
+      ]),
+      "ANA İZİNCİLER",
+    );
+    const aktar = exceldenPlan(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    const kisi = aktar.veri.personel.find((p) => p.ad === "Deneme Sekiz");
+    expect(kisi?.donguTipi).toBe("sekiz_bes");
+    expect(kisi?.baslangicMesaisi).toBe("HAFTA İZNİ");
   });
 
   it("hafta izni notunu genel izin saymaz", () => {
