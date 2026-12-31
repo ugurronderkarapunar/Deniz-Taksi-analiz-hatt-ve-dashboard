@@ -30,7 +30,7 @@ async function tumSatirlar(supabase: Supabase, tablo: string) {
   const boyut = 1000;
   const satirlar: Record<string, unknown>[] = [];
   for (let bas = 0; ; bas += boyut) {
-    const { data, error } = await supabase.from(tablo).select("*").range(bas, bas + boyut - 1);
+    const { data, error } = await supabase.from(tablo).select("*").order("id").range(bas, bas + boyut - 1);
     if (error) throw new Error(error.message);
     satirlar.push(...((data ?? []) as Record<string, unknown>[]));
     if (!data || data.length < boyut) break;
@@ -38,10 +38,13 @@ async function tumSatirlar(supabase: Supabase, tablo: string) {
   return satirlar;
 }
 
-export async function planYukle(): Promise<PlanVerisi> {
+export async function planYukle(deneme = 0): Promise<PlanVerisi> {
   if (demoAktif()) return demoVeri();
   const supabase = await createSupabaseServer();
   if (!supabase) throw new Error("Supabase ayarlı değil");
+
+  const once = await supabase.from("plan_durum").select("surum").eq("id", 1).maybeSingle();
+  if (once.error) throw new Error(once.error.message);
 
   const [gemiler, ekipler, personel, gunluk, izinler, cezalar, atamalar, nobetler, tatiller] = await Promise.all([
     tumSatirlar(supabase, "gemiler"),
@@ -58,6 +61,10 @@ export async function planYukle(): Promise<PlanVerisi> {
   if (ayar.error) throw new Error(ayar.error.message);
   const durum = await supabase.from("plan_durum").select("surum").eq("id", 1).maybeSingle();
   if (durum.error) throw new Error(durum.error.message);
+  if (Number(once.data?.surum ?? 0) !== Number(durum.data?.surum ?? 0)) {
+    if (deneme >= 3) throw new Error("Plan okunurken değişti. Sayfayı yenileyin.");
+    return planYukle(deneme + 1);
+  }
 
   const ayarSatir = ayar.data;
   const ayarlar: Ayarlar = ayarSatir

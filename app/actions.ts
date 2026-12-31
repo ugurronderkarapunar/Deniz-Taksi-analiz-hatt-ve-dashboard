@@ -12,6 +12,8 @@ import { nobetVeSekizBes } from "@/lib/planning/duty";
 import { uygunluk } from "@/lib/planning/eligibility";
 import { benzerAdlar, degisiklikOzeti, excelOku } from "@/lib/planning/excel";
 import { izinPlani } from "@/lib/planning/leave";
+import { gunBosluklari } from "@/lib/planning/gaps";
+import { fazBaslangici } from "@/lib/planning/phase";
 import { normalizeName } from "@/lib/planning/text";
 import type { IzinSecimi, PlanVerisi, Unvan, Vardiya } from "@/lib/planning/types";
 
@@ -210,6 +212,10 @@ export async function gunlukKayitEkle(personelId: string, tarih: string, metin: 
   if (metin.trim()) {
     veri.gunlukKayitlar.push({ id: crypto.randomUUID(), personelId, tarih, metin: metin.trim() });
   }
+  const halaGerekli = gunBosluklari(veri, tarih).some((b) => b.kiminYerineId === personelId);
+  if (!halaGerekli) {
+    veri.atamalar = veri.atamalar.filter((a) => !(a.tarih === tarih && a.kiminYerineId === personelId && !a.elle));
+  }
   await planKaydet(oturum, veri, "Günlük kayıt");
   yenile();
 }
@@ -302,11 +308,14 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
   }
 
   for (const kisi of veri.personel) {
+    if (kisi.donguTipi) continue;
     const kayitlar = veri.gunlukKayitlar.filter((k) => k.personelId === kisi.id);
-    if (kayitlar.some((k) => k.metin.toLocaleUpperCase("tr-TR").includes("8-5"))) {
+    const sekizBes = kayitlar.filter((k) => k.metin.toLocaleUpperCase("tr-TR").includes("8-5"));
+    const dongulu = kayitlar.filter((k) => /GÜNDÜZ|GUNDUZ|GECE|ÇIKIŞ|CIKIS/.test(k.metin.toLocaleUpperCase("tr-TR")));
+    if (sekizBes.length >= 4 && dongulu.length === 0) {
       kisi.donguTipi = "sekiz_bes";
-      kisi.baslangicMesaisi = kisi.baslangicMesaisi ?? "8-5";
-      kisi.donguBaslangic = kisi.donguBaslangic ?? kayitlar.map((k) => k.tarih).sort()[0] ?? null;
+      kisi.baslangicMesaisi = "8-5";
+      kisi.donguBaslangic = sekizBes.map((k) => k.tarih).sort()[0] ?? null;
     }
   }
 
@@ -336,25 +345,13 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
   for (const [ekipId, liste] of gorulen) {
     const ekip = veri.ekipler.find((e) => e.id === ekipId);
     if (!ekip) continue;
-    const sirali = [...liste].sort((a, b) => a.tarih.localeCompare(b.tarih));
-    const ilkSabah = sirali.find((s, i) => s.vardiya === "SABAH" && (i === 0 || sirali[i - 1].tarih !== addDaysSafe(s.tarih, -1) || sirali[i - 1].vardiya !== "SABAH"));
-    if (ilkSabah) {
-      ekip.fazBaslangic = ilkSabah.tarih;
-      continue;
-    }
-    const ilkGece = sirali.find((s, i) => s.vardiya === "GECE" && (i === 0 || sirali[i - 1].tarih !== addDaysSafe(s.tarih, -1) || sirali[i - 1].vardiya !== "GECE"));
-    if (ilkGece) ekip.fazBaslangic = addDaysSafe(ilkGece.tarih, -2);
+    const faz = fazBaslangici(liste);
+    if (faz) ekip.fazBaslangic = faz;
   }
 
   await planKaydet(oturum, veri, "Excel yüklendi");
   await onizlemeSil(oturum, anahtar);
   yenile();
-}
-
-function addDaysSafe(iso: string, n: number): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + n, 12));
-  return dt.toISOString().slice(0, 10);
 }
 
 export async function denetimGetir() {

@@ -10,8 +10,10 @@ export default async function NobetPage({ searchParams }: { searchParams: Promis
   const { tarih = "2026-03-02" } = await searchParams;
   const veri = await planYukle();
   const plan = nobetVeSekizBes(veri, tarih);
-  const kayitliNobet = veri.nobetler.filter((n) => n.tarih === tarih);
-  const gosterilenNobet = kayitliNobet.length ? kayitliNobet : plan.nobetler;
+  const sabahNobet = veri.nobetler.filter((n) => n.tarih === tarih && n.yer === "SABAH");
+  const kayitliAksam = veri.nobetler.filter((n) => n.tarih === tarih && n.yer !== "SABAH");
+  const aksamNobet = kayitliAksam.length ? kayitliAksam : plan.nobetler.filter((n) => n.yer !== "SABAH");
+  const gosterilenNobet = [...sabahNobet, ...aksamNobet];
   const yazabilir = oturum.rol === "planlayici";
   const ad = (id: string) => veri.personel.find((p) => p.id === id)?.ad ?? id;
 
