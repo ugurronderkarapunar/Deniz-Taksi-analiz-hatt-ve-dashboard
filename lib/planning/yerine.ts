@@ -2,7 +2,8 @@ import { oneriler } from "./assign";
 import { gunDurumu } from "./cycle";
 import { eachDay } from "./dates";
 import { gunBosluklari, type Bosluk } from "./gaps";
-import { izinliMi } from "./leave";
+import { cezaliMi, izinliMi } from "./leave";
+import { notEngelleri } from "./eligibility";
 import { mesaiToplam } from "./overtime";
 import { normalizeName } from "./text";
 import type { Atama, Personel, PlanVerisi, Vardiya } from "./types";
@@ -89,7 +90,8 @@ export function yanPlan(veri: PlanVerisi, tarih: string): YanPlan {
   const acik = haftaYerine(veri, [tarih]).filter((s) => !s.secilenId);
   const onerilen = new Set(acik.flatMap((s) => s.oneriler.map((o) => o.id)));
   const geceBosluk = acik.some((s) => s.vardiya === "GECE");
-  const geceIzin = geceIzniVar(veri, tarih);
+  const geceIzin = geceIzniVar(veri, tarih) && geceBosluk;
+  const geceCeza = acik.some((s) => s.vardiya === "GECE" && s.neden === "Sabit personel cezalı");
   const sekizBes: YanPlan["sekizBes"] = [];
   const ozel: YanPlan["ozel"] = [];
   const geceAday: Personel[] = [];
@@ -100,15 +102,26 @@ export function yanPlan(veri: PlanVerisi, tarih: string): YanPlan {
       ozel.push({ id: kisi.id, ad: kisi.ad, durum: durum.etiket ?? "bilinmiyor" });
       continue;
     }
-    if (kisi.kadro !== "izinci") continue;
     if (atanan.has(kisi.id) || onerilen.has(kisi.id) || izinliMi(veri.izinler, kisi.id, tarih)) continue;
-    if (durum.etiket === "İZİN" || durum.etiket === "CEZA" || durum.etiket === "HAFTA İZNİ" || durum.etiket === "VARDİYA ÇIKIŞI") continue;
-    if (kisi.donguTipi === "sekiz_bes" && durum.etiket === "8-5") {
+    if (cezaliMi(veri.cezalar, kisi.id, tarih) || durum.etiket === "CEZA") {
+      sekizBes.push({ id: kisi.id, ad: kisi.ad, neden: "Ceza süresi" });
+      continue;
+    }
+    const kayit = veri.gunlukKayitlar.find((k) => k.personelId === kisi.id && k.tarih === tarih);
+    const engel = kayit ? notEngelleri(kayit.metin, veri.gemiler) : null;
+    if (engel?.sekiz) {
+      sekizBes.push({ id: kisi.id, ad: kisi.ad, neden: "Günlük not 8-5" });
+      continue;
+    }
+    if (engel?.gemi || engel?.nobet) continue;
+    if (durum.etiket === "İZİN" || durum.etiket === "HAFTA İZNİ" || durum.etiket === "VARDİYA ÇIKIŞI") continue;
+    if ((kisi.donguTipi === "sekiz_bes" || durum.etiket === "8-5") && durum.etiket === "8-5") {
       sekizBes.push({ id: kisi.id, ad: kisi.ad, neden: "Gündüz 8-5 düzeni" });
       continue;
     }
-    if (durum.vardiya === "SABAH") {
-      sekizBes.push({ id: kisi.id, ad: kisi.ad, neden: "2 gündüz, Kumkapı 8-5" });
+    if (kisi.kadro !== "izinci") continue;
+    if (durum.etiket === "1.GÜNDÜZ" || durum.etiket === "2.GÜNDÜZ") {
+      sekizBes.push({ id: kisi.id, ad: kisi.ad, neden: `${durum.etiket === "1.GÜNDÜZ" ? "1. gündüz" : "2. gündüz"}, Kumkapı 8-5` });
       continue;
     }
     if (durum.vardiya === "GECE") geceAday.push(kisi);
@@ -120,10 +133,14 @@ export function yanPlan(veri: PlanVerisi, tarih: string): YanPlan {
     return normalizeName(a.ad).localeCompare(normalizeName(b.ad), "tr");
   });
 
-  const nobet = geceIzin || geceBosluk ? [] : geceAday.slice(0, veri.ayarlar.kumkapiAksam).map((k) => ({ id: k.id, ad: k.ad }));
-  const not = geceIzin || geceBosluk
-    ? "Sabit gece kadrosunda izin var. Gece izincileri önce gemi boşluğuna önerilir; akşam nöbeti boşluk kapanınca yazılır."
-    : null;
+  const nobet = geceBosluk ? [] : geceAday.slice(0, veri.ayarlar.kumkapiAksam).map((k) => ({ id: k.id, ad: k.ad }));
+  const not = !geceBosluk
+    ? null
+    : geceIzin
+      ? "Sabit gece kadrosunda izin var. Gece izincileri önce gemi boşluğuna önerilir; akşam nöbeti boşluk kapanınca yazılır."
+      : geceCeza
+        ? "Sabit gece kadrosunda ceza var. Gece izincileri önce gemi boşluğuna önerilir; akşam nöbeti boşluk kapanınca yazılır."
+        : "Gece gemi boşluğu açık. Akşam nöbeti boşluk kapanınca yazılır.";
 
   return { tarih, sekizBes, nobet, ozel, not };
 }

@@ -117,10 +117,23 @@ export function exceldenPlan(buffer: Buffer): { veri: PlanVerisi; uyarilar: stri
     if (kisi.baslangicMesaisi) continue;
     const kayitlar = veri.gunlukKayitlar.filter((k) => k.personelId === kisi.id);
     const dongu = donguNotlardan(kayitlar);
-    if (!dongu) continue;
-    kisi.donguTipi = "dongulu";
-    kisi.donguBaslangic = dongu.baslangic;
-    kisi.baslangicMesaisi = dongu.etiket;
+    if (dongu) {
+      kisi.donguTipi = "dongulu";
+      kisi.donguBaslangic = dongu.baslangic;
+      kisi.baslangicMesaisi = dongu.etiket;
+      continue;
+    }
+    const sekizBes = kayitlar.filter((k) => /8\s*[-/]\s*[568]/.test(k.metin.toLocaleUpperCase("tr-TR")));
+    const dongulu = kayitlar.filter((k) => /GÜNDÜZ|GUNDUZ|GECE|ÇIKIŞ|CIKIS/.test(k.metin.toLocaleUpperCase("tr-TR")));
+    const hafta = kayitlar
+      .filter((k) => /HAFTA İZN|HAFTA IZN/.test(k.metin.toLocaleUpperCase("tr-TR")))
+      .map((k) => k.tarih)
+      .sort();
+    if (sekizBes.length >= 4 && dongulu.length === 0 && hafta[0]) {
+      kisi.donguTipi = "sekiz_bes";
+      kisi.baslangicMesaisi = "HAFTA İZNİ";
+      kisi.donguBaslangic = hafta[0];
+    }
   }
 
   const tumAdlar = veri.personel.map((p) => p.ad);

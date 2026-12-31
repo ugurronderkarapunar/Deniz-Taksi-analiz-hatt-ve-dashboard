@@ -78,10 +78,11 @@
       const veri = await cevap.json();
       hafta = veri.hafta;
       document.getElementById("hafta").textContent = veri.hafta;
-      durum.textContent = veri.ornek ? "Şu an örnek veri açık. Kendi Excel dosyanızı yükleyin." : "Kayıtlı plan açık.";
+      if (!durum.dataset.sabit) durum.textContent = veri.ornek ? "Şu an örnek veri açık. Kendi Excel dosyanızı yükleyin." : "Kayıtlı plan açık.";
+      durum.dataset.sabit = "";
       const sabit = veri.personel.filter((p) => p.kadro === "sabit");
       document.getElementById("kisi").innerHTML = sabit.map((p) => `<option value="${kacis(p.id)}">${kacis(p.ad)} · ${kacis(p.unvan)}</option>`).join("");
-      document.getElementById("bosluklar").innerHTML = veri.yerine.length ? veri.yerine.map(kart).join("") : "<p>Bu hafta izin nedeniyle boşalan gemi yeri yok.</p>";
+      document.getElementById("bosluklar").innerHTML = veri.yerine.length ? veri.yerine.map(kart).join("") : "<p>Bu hafta yerine bakılacak gemi boşluğu yok.</p>";
       document.getElementById("yan").innerHTML = veri.yan.map((g) => `
         <div class="kart">
           <strong>${g.tarih}</strong>
@@ -94,9 +95,11 @@
         <div class="satir">
           <span>${kacis(p.ad)}</span>
           <select data-unvan="${kacis(p.id)}">
-            <option ${p.unvan === "Kaptan" && !p.unvanBelirsiz ? "selected" : ""}>Kaptan</option>
-            <option ${p.unvan === "Gemici" && !p.unvanBelirsiz ? "selected" : ""}>Gemici</option>
+            ${p.unvanBelirsiz ? `<option value="" selected>Ünvan seçin</option>` : ""}
+            <option value="Kaptan" ${p.unvan === "Kaptan" && !p.unvanBelirsiz ? "selected" : ""}>Kaptan</option>
+            <option value="Gemici" ${p.unvan === "Gemici" && !p.unvanBelirsiz ? "selected" : ""}>Gemici</option>
           </select>
+          ${p.unvanBelirsiz ? `<button data-unvan-kaydet="${kacis(p.id)}">Ünvanı kaydet</button>` : ""}
           <label><input type="checkbox" data-ozel="${kacis(p.id)}" ${p.ozelDurum ? "checked" : ""}/> Özel durum</label>
         </div>`).join("");
     }
@@ -107,15 +110,17 @@
       const oneriler = s.oneriler.length
         ? s.oneriler.map((o) => `<button data-sec='${kacis(JSON.stringify({ tarih: s.tarih, gemiId: s.gemiId, vardiya: s.vardiya, gorev: s.gorev, kisiId: o.id, yerineId: s.yerineId, neden: s.neden }))}'>${kacis(o.ad)}</button>`).join("")
         : "Uygun kişi yok";
-      return `<div class="kart"><strong>${kacis(s.tarih)} · ${kacis(s.gemiAd)} · ${s.vardiya === "SABAH" ? "gündüz" : "gece"} · ${kacis(s.gorev)}</strong><p>${kacis(s.yerineAd)} izinli. ${kacis(s.neden)}</p><div>${oneriler}</div></div>`;
+      return `<div class="kart"><strong>${kacis(s.tarih)} · ${kacis(s.gemiAd)} · ${s.vardiya === "SABAH" ? "gündüz" : "gece"} · ${kacis(s.gorev)}</strong><p>${kacis(s.yerineAd)}. ${kacis(s.neden)}</p><div>${oneriler}</div></div>`;
     }
     document.getElementById("onceki").onclick = () => kaydir(-7);
     document.getElementById("sonraki").onclick = () => kaydir(7);
     document.getElementById("yukle").onclick = async () => {
       const dosya = document.getElementById("dosya").files[0];
       if (!dosya) return;
+      if (!confirm("Excel yüklenince kayıtlı izinler, seçimler, ünvanlar ve özel durumlar silinir. Devam edilsin mi?")) return;
       const cevap = await fetch("/api/excel", { method: "POST", body: await dosya.arrayBuffer() });
       const sonuc = await cevap.json();
+      durum.dataset.sabit = "1";
       durum.textContent = sonuc.hata || `${sonuc.kisi} kişi, ${sonuc.gemi} gemi yüklendi. ${(sonuc.uyarilar || []).join(" ")}`;
       yenile();
     };
@@ -127,7 +132,10 @@
         bitis: document.getElementById("bit").value,
       })});
       const sonuc = await cevap.json();
-      if (sonuc.hata) durum.textContent = sonuc.hata;
+      if (sonuc.hata) {
+        durum.dataset.sabit = "1";
+        durum.textContent = sonuc.hata;
+      }
       yenile();
     };
     document.body.onclick = async (e) => {
@@ -136,18 +144,32 @@
       if (sec) {
         const cevap = await fetch("/api/sec", { method: "POST", headers: { "content-type": "application/json" }, body: sec });
         const sonuc = await cevap.json();
-        if (sonuc.hata) durum.textContent = sonuc.hata;
+        if (sonuc.hata) {
+          durum.dataset.sabit = "1";
+          durum.textContent = sonuc.hata;
+        }
         yenile();
       }
       if (kaldir) {
         await fetch("/api/kaldir", { method: "POST", headers: { "content-type": "application/json" }, body: kaldir });
         yenile();
       }
+      const kaydetUnvan = e.target.getAttribute && e.target.getAttribute("data-unvan-kaydet");
+      if (kaydetUnvan) {
+        const secim = document.querySelector(`select[data-unvan="${kaydetUnvan}"]`);
+        if (!secim || !secim.value) {
+          durum.dataset.sabit = "1";
+          durum.textContent = "Ünvan seçin.";
+          return;
+        }
+        await fetch("/api/unvan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ personelId: kaydetUnvan, unvan: secim.value }) });
+        yenile();
+      }
     };
     document.body.onchange = async (e) => {
       const unvan = e.target.getAttribute && e.target.getAttribute("data-unvan");
       const ozel = e.target.getAttribute && e.target.getAttribute("data-ozel");
-      if (unvan) await fetch("/api/unvan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ personelId: unvan, unvan: e.target.value }) });
+      if (unvan && e.target.value) await fetch("/api/unvan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ personelId: unvan, unvan: e.target.value }) });
       if (ozel) await fetch("/api/ozel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ personelId: ozel, ozelDurum: e.target.checked }) });
       if (unvan || ozel) yenile();
     };

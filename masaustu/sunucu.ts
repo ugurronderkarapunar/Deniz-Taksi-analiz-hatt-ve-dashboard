@@ -1,3 +1,4 @@
+import { exec } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -14,14 +15,43 @@ const kok = dirname(fileURLToPath(import.meta.url));
 const veriYolu = process.env.PLAN_DOSYA || join(kok, "veri", "plan.json");
 const port = Number(process.env.MASAUSTU_PORT || 4173);
 
+let ornekBellek: PlanVerisi | null = null;
+let yazmaSirasi = Promise.resolve();
+
+function ornekMi(): boolean {
+  return !existsSync(veriYolu);
+}
+
 function yukle(): PlanVerisi {
-  if (!existsSync(veriYolu)) return ornekVeri();
+  if (ornekMi()) {
+    if (!ornekBellek) ornekBellek = ornekVeri();
+    return structuredClone(ornekBellek);
+  }
   return JSON.parse(readFileSync(veriYolu, "utf8")) as PlanVerisi;
 }
 
 function kaydet(veri: PlanVerisi) {
+  if (ornekMi()) {
+    ornekBellek = structuredClone(veri);
+    return;
+  }
   mkdirSync(dirname(veriYolu), { recursive: true });
   writeFileSync(veriYolu, JSON.stringify(veri, null, 2));
+}
+
+function sirayla<T>(is: () => Promise<T> | T): Promise<T> {
+  const calis = yazmaSirasi.then(is, is);
+  yazmaSirasi = calis.then(() => undefined, () => undefined);
+  return calis;
+}
+
+function atamalariTemizle(veri: PlanVerisi, personelId: string) {
+  veri.atamalar = veri.atamalar.filter((atama) => {
+    if (atama.gidenId !== personelId) return true;
+    const kisi = veri.personel.find((p) => p.id === personelId);
+    if (!kisi || kisi.ozelDurum || kisi.unvan !== atama.gorev) return false;
+    return true;
+  });
 }
 
 function json(res: import("node:http").ServerResponse, kod: number, govde: unknown) {
@@ -50,7 +80,7 @@ const sunucu = createServer(async (req, res) => {
       json(res, 200, {
         hafta,
         gunler,
-        ornek: !existsSync(veriYolu),
+        ornek: ornekMi(),
         personel: veri.personel.map((p) => ({ id: p.id, ad: p.ad, unvan: p.unvan, kadro: p.kadro, ozelDurum: Boolean(p.ozelDurum), unvanBelirsiz: Boolean(p.unvanBelirsiz) })),
         yerine: haftaYerine(veri, gunler),
         yan: haftaYanPlan(veri, gunler),
@@ -60,27 +90,35 @@ const sunucu = createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/excel") {
       const buffer = await govdeOku(req);
       const aktar = exceldenPlan(buffer);
-      kaydet(aktar.veri);
+      await sirayla(() => {
+        mkdirSync(dirname(veriYolu), { recursive: true });
+        writeFileSync(veriYolu, JSON.stringify(aktar.veri, null, 2));
+        ornekBellek = null;
+      });
       json(res, 200, { uyarilar: aktar.uyarilar, kisi: aktar.veri.personel.length, gemi: aktar.veri.gemiler.length });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/izin") {
       const body = JSON.parse((await govdeOku(req)).toString("utf8")) as { personelId: string; secim: IzinSecimi; baslangic: string; bitis?: string };
-      const veri = yukle();
-      const kisi = veri.personel.find((p) => p.id === body.personelId);
-      if (!kisi) throw new Error("Kişi bulunamadı");
-      const plan = izinPlani(kisi, body.secim, body.baslangic, body.bitis || null, veri.gunlukKayitlar);
-      if (plan.hata) throw new Error(plan.hata);
-      veri.izinler.push({
-        id: crypto.randomUUID(),
-        personelId: kisi.id,
-        baslangic: plan.yazilanGunler[0] ?? body.baslangic,
-        bitis: plan.yazilanGunler.at(-1) ?? body.baslangic,
-        tur: body.secim,
-        yazilanGunler: plan.yazilanGunler,
-        yerineGunler: plan.yerineGunler,
+      await sirayla(() => {
+        const veri = yukle();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(body.baslangic)) throw new Error("İzin başlangıç tarihini seçin.");
+        if (body.bitis && !/^\d{4}-\d{2}-\d{2}$/.test(body.bitis)) throw new Error("İzin bitiş tarihi geçersiz.");
+        const kisi = veri.personel.find((p) => p.id === body.personelId);
+        if (!kisi) throw new Error("Kişi bulunamadı");
+        const plan = izinPlani(kisi, body.secim, body.baslangic, body.bitis || null, veri.gunlukKayitlar);
+        if (plan.hata) throw new Error(plan.hata);
+        veri.izinler.push({
+          id: crypto.randomUUID(),
+          personelId: kisi.id,
+          baslangic: plan.yazilanGunler[0] ?? body.baslangic,
+          bitis: plan.yazilanGunler.at(-1) ?? body.baslangic,
+          tur: body.secim,
+          yazilanGunler: plan.yazilanGunler,
+          yerineGunler: plan.yerineGunler,
+        });
+        kaydet(veri);
       });
-      kaydet(veri);
       json(res, 200, { ok: true });
       return;
     }
@@ -94,54 +132,65 @@ const sunucu = createServer(async (req, res) => {
         yerineId: string | null;
         neden: string;
       };
-      const veri = yukle();
-      const kisi = veri.personel.find((p) => p.id === body.kisiId);
-      if (!kisi) throw new Error("Kişi bulunamadı");
-      const durum = uygunluk(kisi, body.tarih, body.vardiya, body.gorev, veri);
-      if (!durum.uygun) throw new Error(durum.neden || "Bu kişi uygun değil");
-      veri.atamalar = veri.atamalar.filter((a) => !(a.tarih === body.tarih && a.gemiId === body.gemiId && a.vardiya === body.vardiya && a.gorev === body.gorev));
-      const atama = {
-        id: crypto.randomUUID(),
-        tarih: body.tarih,
-        gemiId: body.gemiId,
-        vardiya: body.vardiya,
-        gorev: body.gorev,
-        gidenId: kisi.id,
-        kiminYerineId: body.yerineId,
-        neden: body.neden,
-        elle: true,
-      };
-      veri.atamalar.push(atama);
-      kaydet(veri);
-      json(res, 200, { aciklama: yerineAciklama(veri, atama) });
+      const aciklama = await sirayla(() => {
+        const veri = yukle();
+        const kisi = veri.personel.find((p) => p.id === body.kisiId);
+        if (!kisi) throw new Error("Kişi bulunamadı");
+        const durum = uygunluk(kisi, body.tarih, body.vardiya, body.gorev, veri);
+        if (!durum.uygun) throw new Error(durum.neden || "Bu kişi uygun değil");
+        veri.atamalar = veri.atamalar.filter((a) => !(a.tarih === body.tarih && a.gemiId === body.gemiId && a.vardiya === body.vardiya && a.gorev === body.gorev));
+        const atama = {
+          id: crypto.randomUUID(),
+          tarih: body.tarih,
+          gemiId: body.gemiId,
+          vardiya: body.vardiya,
+          gorev: body.gorev,
+          gidenId: kisi.id,
+          kiminYerineId: body.yerineId,
+          neden: body.neden,
+          elle: true,
+        };
+        veri.atamalar.push(atama);
+        kaydet(veri);
+        return yerineAciklama(veri, atama);
+      });
+      json(res, 200, { aciklama });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/kaldir") {
       const body = JSON.parse((await govdeOku(req)).toString("utf8")) as { tarih: string; gemiId: string; vardiya: string; gorev: string };
-      const veri = yukle();
-      veri.atamalar = veri.atamalar.filter((a) => !(a.tarih === body.tarih && a.gemiId === body.gemiId && a.vardiya === body.vardiya && a.gorev === body.gorev));
-      kaydet(veri);
+      await sirayla(() => {
+        const veri = yukle();
+        veri.atamalar = veri.atamalar.filter((a) => !(a.tarih === body.tarih && a.gemiId === body.gemiId && a.vardiya === body.vardiya && a.gorev === body.gorev));
+        kaydet(veri);
+      });
       json(res, 200, { ok: true });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/ozel") {
       const body = JSON.parse((await govdeOku(req)).toString("utf8")) as { personelId: string; ozelDurum: boolean };
-      const veri = yukle();
-      const kisi = veri.personel.find((p) => p.id === body.personelId);
-      if (!kisi) throw new Error("Kişi bulunamadı");
-      kisi.ozelDurum = body.ozelDurum;
-      kaydet(veri);
+      await sirayla(() => {
+        const veri = yukle();
+        const kisi = veri.personel.find((p) => p.id === body.personelId);
+        if (!kisi) throw new Error("Kişi bulunamadı");
+        kisi.ozelDurum = body.ozelDurum;
+        atamalariTemizle(veri, kisi.id);
+        kaydet(veri);
+      });
       json(res, 200, { ok: true });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/unvan") {
       const body = JSON.parse((await govdeOku(req)).toString("utf8")) as { personelId: string; unvan: "Kaptan" | "Gemici" };
-      const veri = yukle();
-      const kisi = veri.personel.find((p) => p.id === body.personelId);
-      if (!kisi || kisi.kadro !== "izinci") throw new Error("İzinci bulunamadı");
-      kisi.unvan = body.unvan;
-      kisi.unvanBelirsiz = false;
-      kaydet(veri);
+      await sirayla(() => {
+        const veri = yukle();
+        const kisi = veri.personel.find((p) => p.id === body.personelId);
+        if (!kisi || kisi.kadro !== "izinci") throw new Error("İzinci bulunamadı");
+        kisi.unvan = body.unvan;
+        kisi.unvanBelirsiz = false;
+        atamalariTemizle(veri, kisi.id);
+        kaydet(veri);
+      });
       json(res, 200, { ok: true });
       return;
     }
@@ -152,5 +201,10 @@ const sunucu = createServer(async (req, res) => {
 });
 
 sunucu.listen(port, "127.0.0.1", () => {
-  console.log(`Masaüstü planlama http://127.0.0.1:${port}`);
+  const adres = `http://127.0.0.1:${port}`;
+  console.log(`Masaüstü planlama ${adres}`);
+  if (process.env.MASAUSTU_AC === "1") {
+    const komut = process.platform === "win32" ? `start "" "${adres}"` : `xdg-open "${adres}"`;
+    exec(komut);
+  }
 });

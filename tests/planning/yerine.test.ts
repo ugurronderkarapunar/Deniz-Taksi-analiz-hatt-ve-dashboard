@@ -75,4 +75,14 @@ describe("yerine bakma", () => {
     expect(satir?.oneriler.some((o) => o.id === izinci.id)).toBe(false);
     expect(yanPlan(veri, GUN).ozel.some((o) => o.id === izinci.id)).toBe(true);
   });
+
+  it("cezalı gececiyi akşam nöbetine yazmaz", () => {
+    const veri = temelVeri();
+    const gececi = veri.personel.find((p) => p.kadro === "izinci" && p.baslangicMesaisi === "1.GECE");
+    if (!gececi) throw new Error("gececi yok");
+    veri.cezalar.push({ id: "c1", personelId: gececi.id, baslangic: GUN, bitis: GUN, aciklama: "deneme" });
+    const plan = yanPlan(veri, GUN);
+    expect(plan.nobet.some((n) => n.id === gececi.id)).toBe(false);
+    expect(plan.sekizBes.some((n) => n.id === gececi.id)).toBe(true);
+  });
 });
