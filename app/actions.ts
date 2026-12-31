@@ -14,7 +14,7 @@ import { benzerAdlar, degisiklikOzeti, excelOku } from "@/lib/planning/excel";
 import { izinPlani } from "@/lib/planning/leave";
 import { gunBosluklari } from "@/lib/planning/gaps";
 import { fazBaslangici } from "@/lib/planning/phase";
-import { hucreAdiEslesir, normalizeName } from "@/lib/planning/text";
+import { foldName, hucreAdiEslesir, normalizeName } from "@/lib/planning/text";
 import type { IzinSecimi, PlanVerisi, Unvan, Vardiya } from "@/lib/planning/types";
 
 async function yazmaOturumu() {
@@ -275,7 +275,7 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
 
   for (const kisi of paket.ozet.sabitler) {
     const p = kisiBulVeyaEkle(kisi.ad, "sabit", kisi.unvan);
-    const gemi = veri.gemiler.find((g) => normalizeName(g.ad) === normalizeName(kisi.gemiAd ?? ""));
+    const gemi = veri.gemiler.find((g) => foldName(g.ad).replace(/\s+/g, "") === foldName(kisi.gemiAd ?? "").replace(/\s+/g, ""));
     if (!gemi || !kisi.grupNo) continue;
     let ekip = veri.ekipler.find((e) => e.gemiId === gemi.id && e.grupNo === kisi.grupNo);
     if (!ekip) {
@@ -284,6 +284,33 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     }
     if (p.unvan === "Kaptan") ekip.kaptanId = p.id;
     else ekip.gemiciId = p.id;
+  }
+
+  for (const dongu of paket.ozet.donguler ?? []) {
+    const p = veri.personel.find((kisi) => normalizeName(kisi.ad) === normalizeName(esleme[dongu.ad] || dongu.ad));
+    if (!p) continue;
+    p.donguTipi = "dongulu";
+    p.donguBaslangic = dongu.baslangic;
+    p.baslangicMesaisi = dongu.vardiya;
+    p.unvan = dongu.unvan;
+  }
+
+  for (const izin of paket.ozet.izinler ?? []) {
+    const hedef = esleme[izin.ad] || izin.ad;
+    const p = veri.personel.find((kisi) => normalizeName(kisi.ad) === normalizeName(hedef)) ?? kisiBulVeyaEkle(izin.ad, "izinci", undefined);
+    const varMi = veri.izinler.some((i) => i.personelId === p.id && i.baslangic === izin.baslangic && i.bitis === izin.bitis);
+    if (varMi) continue;
+    const gunler: string[] = [];
+    for (let gun = izin.baslangic; gun <= izin.bitis; gun = addDaysSafe(gun, 1)) gunler.push(gun);
+    veri.izinler.push({
+      id: kimlik(),
+      personelId: p.id,
+      baslangic: izin.baslangic,
+      bitis: izin.bitis,
+      tur: "aralik",
+      yazilanGunler: gunler,
+      yerineGunler: gunler,
+    });
   }
 
   for (const kayit of paket.ozet.gunlukler) {
@@ -329,7 +356,7 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
 
   const gorulen = new Map<string, { tarih: string; vardiya: "SABAH" | "GECE" }[]>();
   for (const faz of paket.ozet.fazlar) {
-    const gemi = veri.gemiler.find((g) => normalizeName(g.ad) === normalizeName(faz.gemiAd));
+    const gemi = veri.gemiler.find((g) => foldName(g.ad).replace(/\s+/g, "") === foldName(faz.gemiAd).replace(/\s+/g, ""));
     if (!gemi) continue;
     for (const ekip of veri.ekipler.filter((e) => e.gemiId === gemi.id)) {
       const uyeler = [ekip.kaptanId, ekip.gemiciId]
@@ -359,6 +386,12 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
   await planKaydet(oturum, veri, "Excel yüklendi");
   await onizlemeSil(oturum, anahtar);
   yenile();
+}
+
+function addDaysSafe(iso: string, n: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n, 12));
+  return dt.toISOString().slice(0, 10);
 }
 
 export async function denetimGetir() {

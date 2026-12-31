@@ -40,6 +40,24 @@ describe("excel", () => {
     expect(ozet.sabitler).toHaveLength(6);
   });
 
+  it("gerçek yerleşimde grup satırından gemi ve kadro okur", () => {
+    const wb = XLSX.utils.book_new();
+    const sabit: string[][] = Array.from({ length: 8 }, () => Array(4).fill(""));
+    sabit[0][0] = "HALİÇ 1";
+    sabit[1][0] = "1.GRUP";
+    sabit[1][1] = "KAPTAN";
+    sabit[1][2] = "GEMİCİ";
+    sabit[2][1] = "Kaptan Bir";
+    sabit[2][2] = "Gemici Bir";
+    sabit[3][0] = "2.GRUP";
+    sabit[4][1] = "Kaptan İki";
+    sabit[4][2] = "GEMİCİ BUL";
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sabit), "ANA SABİTLER DOLMUS");
+    const ozet = excelOku(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    expect(ozet.gemiler.map((g) => g.ad)).toEqual(["HALİÇ 1"]);
+    expect(ozet.sabitler.map((s) => s.ad).sort()).toEqual(["Gemici Bir", "Kaptan Bir", "Kaptan İki"]);
+  });
+
   it("kısa adı uzun adın içinde eşleştirmez", () => {
     expect(hucreAdiEslesir("Ali Kaya", "Ali", ["Ali", "Ali Kaya"])).toBe(false);
     expect(hucreAdiEslesir("Ali Kaya", "Ali Kaya", ["Ali", "Ali Kaya"])).toBe(true);

@@ -90,7 +90,6 @@ export function gunDurumu(
     if (parsed) {
       return { etiket: parsed, kaynak: "kayit", vardiya: vardiyaOf(parsed), bilinmiyor: false };
     }
-    return { etiket: null, kaynak: "kayit", vardiya: null, bilinmiyor: true };
   }
   const etiket = donguGunu(kisi.donguTipi, kisi.donguBaslangic, kisi.baslangicMesaisi, tarih);
   if (!etiket) return { etiket: null, kaynak: "yok", vardiya: null, bilinmiyor: true };

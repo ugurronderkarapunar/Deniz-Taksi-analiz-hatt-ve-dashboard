@@ -1,7 +1,7 @@
 import * as XLSX from "xlsx";
 import { excelSerialToISO } from "./dates";
 import { foldName, normalizeName, similarNames } from "./text";
-import type { GemiTipi, Unvan } from "./types";
+import type { DonguEtiket, GemiTipi, Unvan } from "./types";
 
 export interface ExcelKisi {
   ad: string;
@@ -23,11 +23,26 @@ export interface ExcelCeza {
   bitis: string | null;
 }
 
+export interface ExcelIzin {
+  ad: string;
+  baslangic: string;
+  bitis: string;
+}
+
+export interface ExcelDongu {
+  ad: string;
+  gemiAd: string;
+  unvan: Unvan;
+  baslangic: string;
+  vardiya: DonguEtiket;
+}
+
 export interface ExcelFaz {
   gemiAd: string;
   tip: GemiTipi;
   tarih: string;
   vardiya: "SABAH" | "GECE";
+  gorev: Unvan;
   adlar: string[];
 }
 
@@ -36,6 +51,8 @@ export interface ExcelOzet {
   sabitler: ExcelKisi[];
   gunlukler: ExcelGunluk[];
   cezalar: ExcelCeza[];
+  izinler: ExcelIzin[];
+  donguler: ExcelDongu[];
   fazlar: ExcelFaz[];
   gemiler: { ad: string; tip: GemiTipi }[];
   uyarilar: string[];
@@ -72,18 +89,101 @@ function cellDate(sheet: XLSX.WorkSheet, r: number, c: number): string | null {
   return null;
 }
 
-function range(sheet: XLSX.WorkSheet): { rows: number; cols: number } {
-  const ref = sheet["!ref"];
-  if (!ref) return { rows: 0, cols: 0 };
-  const decoded = XLSX.utils.decode_range(ref);
-  return { rows: decoded.e.r + 1, cols: decoded.e.c + 1 };
+function bounds(sheet: XLSX.WorkSheet): { rows: number; cols: number } {
+  let maxR = 0;
+  let maxC = 0;
+  for (const addr of Object.keys(sheet)) {
+    if (addr.startsWith("!")) continue;
+    const value = sheet[addr];
+    if (!value || value.v == null || String(value.v).trim() === "") continue;
+    const pos = XLSX.utils.decode_cell(addr);
+    if (pos.r > maxR) maxR = pos.r;
+    if (pos.c > maxC) maxC = pos.c;
+  }
+  return { rows: maxR + 1, cols: maxC + 1 };
 }
 
-function unvanTahmin(ad: string, satirUnvan: string): Unvan | undefined {
-  const text = `${ad} ${satirUnvan}`.toLocaleUpperCase("tr-TR");
-  if (text.includes("KAPTAN")) return "Kaptan";
-  if (text.includes("GEMİCİ") || text.includes("GEMICI")) return "Gemici";
-  return undefined;
+function yerTutucu(ad: string): boolean {
+  const text = normalizeName(ad);
+  return !text || text.includes("BUL") || text === "KAPTAN" || text === "GEMİCİ" || text === "GEMICI" || text.includes("GRUP");
+}
+
+function vardiyaEtiketi(raw: string): DonguEtiket | null {
+  const text = normalizeName(raw);
+  if (text.includes("HAFTA")) return "HAFTA İZNİ";
+  if (text.includes("ÇIKIŞ") || text.includes("CIKIS")) return "VARDİYA ÇIKIŞI";
+  if (text.includes("GECE")) return "1.GECE";
+  if (text.includes("GÜNDÜZ") || text.includes("GUNDUZ") || text.includes("SABAH")) return "1.GÜNDÜZ";
+  if (text.includes("8-5")) return "8-5";
+  return null;
+}
+
+function gemiAnahtar(ad: string): string {
+  return foldName(ad).replace(/\s+/g, "");
+}
+
+function gemiEkle(gemiler: { ad: string; tip: GemiTipi }[], ad: string, tip: GemiTipi) {
+  if (!gemiler.some((g) => gemiAnahtar(g.ad) === gemiAnahtar(ad))) gemiler.push({ ad, tip });
+}
+
+function sabitSayfaOku(
+  sheet: XLSX.WorkSheet,
+  tip: GemiTipi,
+  gemiler: { ad: string; tip: GemiTipi }[],
+  sabitler: ExcelKisi[],
+) {
+  const { rows, cols } = bounds(sheet);
+  let grupSayfa = false;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (/^[123]\.\s*GRUP$/.test(normalizeName(cell(sheet, r, c)))) grupSayfa = true;
+    }
+  }
+
+  if (grupSayfa) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const grupYazi = normalizeName(cell(sheet, r, c));
+        const grup = grupYazi.match(/^([123])\.\s*GRUP$/);
+        if (!grup) continue;
+        let gemiAd = "";
+        for (let yukari = r - 1; yukari >= 0; yukari--) {
+          const aday = cell(sheet, yukari, c);
+          if (!aday) continue;
+          if (/GRUP|KAPTAN|GEMİCİ|GEMICI/.test(normalizeName(aday))) continue;
+          gemiAd = aday;
+          break;
+        }
+        if (!gemiAd) continue;
+        gemiEkle(gemiler, gemiAd, tip);
+        const kaptan = cell(sheet, r + 1, c + 1);
+        const gemici = cell(sheet, r + 1, c + 2);
+        const grupNo = Number(grup[1]);
+        if (kaptan && !yerTutucu(kaptan)) sabitler.push({ ad: kaptan, kadro: "sabit", unvan: "Kaptan", gemiAd, grupNo });
+        if (gemici && !yerTutucu(gemici)) sabitler.push({ ad: gemici, kadro: "sabit", unvan: "Gemici", gemiAd, grupNo });
+      }
+    }
+    return;
+  }
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ad = cell(sheet, r, c);
+      if (!ad || ad.length < 2 || yerTutucu(ad)) continue;
+      const kaptan1 = cell(sheet, r + 2, c + 1);
+      const gemici1 = cell(sheet, r + 2, c + 2);
+      if (!kaptan1 && !gemici1) continue;
+      const ikinci = cell(sheet, r + 5, c + 1) || cell(sheet, r + 5, c + 2);
+      if (!ikinci && !cell(sheet, r + 8, c + 1)) continue;
+      gemiEkle(gemiler, ad, tip);
+      for (const [grup, offset] of [[1, 2], [2, 5], [3, 8]] as const) {
+        const kaptan = cell(sheet, r + offset, c + 1);
+        const gemici = cell(sheet, r + offset, c + 2);
+        if (kaptan && !yerTutucu(kaptan)) sabitler.push({ ad: kaptan, kadro: "sabit", unvan: "Kaptan", gemiAd: ad, grupNo: grup });
+        if (gemici && !yerTutucu(gemici)) sabitler.push({ ad: gemici, kadro: "sabit", unvan: "Gemici", gemiAd: ad, grupNo: grup });
+      }
+    }
+  }
 }
 
 export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
@@ -93,13 +193,15 @@ export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
   const sabitler: ExcelKisi[] = [];
   const gunlukler: ExcelGunluk[] = [];
   const cezalar: ExcelCeza[] = [];
+  const izinler: ExcelIzin[] = [];
+  const donguler: ExcelDongu[] = [];
   const fazlar: ExcelFaz[] = [];
   const gemiler: { ad: string; tip: GemiTipi }[] = [];
 
   const izinciSheet = sheetByName(wb, "ANA İZİNCİLER");
   if (!izinciSheet) uyarilar.push("ANA İZİNCİLER sayfası bulunamadı.");
   else {
-    const { rows, cols } = range(izinciSheet);
+    const { rows, cols } = bounds(izinciSheet);
     const tarihler: { col: number; tarih: string }[] = [];
     for (let c = 2; c < cols; c++) {
       const tarih = cellDate(izinciSheet, 0, c);
@@ -107,8 +209,8 @@ export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
     }
     for (let r = 1; r < rows; r++) {
       const ad = cell(izinciSheet, r, 0);
-      if (!ad) continue;
-      izinciler.push({ ad, kadro: "izinci", unvan: unvanTahmin(ad, cell(izinciSheet, r, 1)) });
+      if (!ad || yerTutucu(ad)) continue;
+      izinciler.push({ ad, kadro: "izinci" });
       for (const t of tarihler) {
         const metin = cell(izinciSheet, r, t.col);
         if (metin) gunlukler.push({ ad, tarih: t.tarih, metin });
@@ -119,12 +221,30 @@ export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
   const cezaSheet = sheetByName(wb, "CEZALI 8-5");
   if (!cezaSheet) uyarilar.push("CEZALI 8-5 sayfası bulunamadı.");
   else {
-    const { rows } = range(cezaSheet);
+    const { rows } = bounds(cezaSheet);
+    let tarihsiz = 0;
     for (let r = 1; r < rows; r++) {
       const ad = cell(cezaSheet, r, 0);
+      if (!ad) continue;
       const baslangic = cellDate(cezaSheet, r, 1);
-      if (!ad || !baslangic) continue;
+      if (!baslangic) {
+        tarihsiz += 1;
+        continue;
+      }
       cezalar.push({ ad, baslangic, bitis: cellDate(cezaSheet, r, 2) });
+    }
+    if (tarihsiz) uyarilar.push(`${tarihsiz} ceza satırında başlangıç tarihi yok; bunlar yüklenmedi.`);
+  }
+
+  const izinSheet = sheetByName(wb, "İZİN ALANLAR");
+  if (izinSheet) {
+    const { rows } = bounds(izinSheet);
+    for (let r = 1; r < rows; r++) {
+      const ad = cell(izinSheet, r, 0);
+      const baslangic = cellDate(izinSheet, r, 1);
+      const bitis = cellDate(izinSheet, r, 2) ?? baslangic;
+      if (!ad || !baslangic || !bitis) continue;
+      izinler.push({ ad, baslangic, bitis });
     }
   }
 
@@ -139,29 +259,40 @@ export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
     const sheet = sheetByName(wb, sayfa.ad);
     if (!sheet || okunanSabit.has(sayfa.tip)) continue;
     okunanSabit.add(sayfa.tip);
-    const { rows, cols } = range(sheet);
+    sabitSayfaOku(sheet, sayfa.tip, gemiler, sabitler);
+  }
+  if (okunanSabit.size === 0) uyarilar.push("Sabit personel sayfaları bulunamadı.");
+
+  const donguSheet = sheetByName(wb, "SABİTLER");
+  if (donguSheet) {
+    const { rows } = bounds(donguSheet);
+    let baslik = -1;
     for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const ad = cell(sheet, r, c);
-        if (!ad || ad.length < 2) continue;
-        const kaptan1 = cell(sheet, r + 2, c + 1);
-        const gemici1 = cell(sheet, r + 2, c + 2);
-        if (!kaptan1 && !gemici1) continue;
-        const ikinci = cell(sheet, r + 5, c + 1) || cell(sheet, r + 5, c + 2);
-        if (!ikinci && !cell(sheet, r + 8, c + 1)) continue;
-        if (!gemiler.some((g) => normalizeName(g.ad) === normalizeName(ad))) {
-          gemiler.push({ ad, tip: sayfa.tip });
+      if (normalizeName(cell(donguSheet, r, 0)) === "GEMİ" || normalizeName(cell(donguSheet, r, 1)) === "KAPTAN") {
+        baslik = r;
+        break;
+      }
+    }
+    if (baslik >= 0) {
+      for (let r = baslik + 1; r < rows; r++) {
+        const gemiAd = cell(donguSheet, r, 0);
+        const kaptan = cell(donguSheet, r, 1);
+        const baslangic = cellDate(donguSheet, r, 2);
+        const vardiya = vardiyaEtiketi(cell(donguSheet, r, 3));
+        const gemici = cell(donguSheet, r, 4);
+        if (gemiAd && !gemiler.some((g) => gemiAnahtar(g.ad) === gemiAnahtar(gemiAd))) {
+          const tip: GemiTipi = normalizeName(gemiAd).startsWith("HALİÇ") || normalizeName(gemiAd).startsWith("HALIC") ? "DOLMUŞ" : "DENİZ TAKSİ";
+          gemiEkle(gemiler, gemiAd, tip);
         }
-        for (const [grup, offset] of [[1, 2], [2, 5], [3, 8]] as const) {
-          const kaptan = cell(sheet, r + offset, c + 1);
-          const gemici = cell(sheet, r + offset, c + 2);
-          if (kaptan) sabitler.push({ ad: kaptan, kadro: "sabit", unvan: "Kaptan", gemiAd: ad, grupNo: grup });
-          if (gemici) sabitler.push({ ad: gemici, kadro: "sabit", unvan: "Gemici", gemiAd: ad, grupNo: grup });
+        if (kaptan && baslangic && vardiya && !yerTutucu(kaptan)) {
+          donguler.push({ ad: kaptan, gemiAd, unvan: "Kaptan", baslangic, vardiya });
+        }
+        if (gemici && baslangic && vardiya && !yerTutucu(gemici)) {
+          donguler.push({ ad: gemici, gemiAd, unvan: "Gemici", baslangic, vardiya });
         }
       }
     }
   }
-  if (okunanSabit.size === 0) uyarilar.push("Sabit personel sayfaları bulunamadı.");
 
   const cizelgeler: { ad: string; tip: GemiTipi }[] = [
     { ad: "DOLMUŞ", tip: "DOLMUŞ" },
@@ -174,34 +305,47 @@ export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
     const sheet = sheetByName(wb, sayfa.ad);
     if (!sheet || okunanCizelge.has(sayfa.tip)) continue;
     okunanCizelge.add(sayfa.tip);
-    const { rows, cols } = range(sheet);
-    const tarihler: { col: number; tarih: string }[] = [];
-    for (let r = 0; r < Math.min(rows, 5); r++) {
-      for (let c = 0; c < cols; c++) {
-        const tarih = cellDate(sheet, r, c);
-        if (tarih) tarihler.push({ col: c, tarih });
-      }
-      if (tarihler.length) break;
-    }
+    const { rows, cols } = bounds(sheet);
     let aktifGemi = "";
+    let tarihler: { col: number; tarih: string }[] = [];
     let aktifVardiya: "SABAH" | "GECE" | null = null;
+    let aktifGorev: Unvan = "Kaptan";
     for (let r = 0; r < rows; r++) {
-      const etiket = `${cell(sheet, r, 0)} ${cell(sheet, r, 1)}`.trim();
-      const ust = etiket.toLocaleUpperCase("tr-TR");
-      const gemi = gemiler.find((g) => ust.includes(normalizeName(g.ad)));
-      if (gemi) aktifGemi = gemi.ad;
-      if (ust.includes("GECE")) aktifVardiya = "GECE";
-      else if (ust.includes("SABAH") || ust.includes("GÜNDÜZ") || ust.includes("GUNDUZ")) aktifVardiya = "SABAH";
+      const a = cell(sheet, r, 0);
+      const b = cell(sheet, r, 1);
+      const gemi = gemiler.find((g) => gemiAnahtar(g.ad) === gemiAnahtar(a));
+      if (gemi) {
+        aktifGemi = gemi.ad;
+        tarihler = [];
+        aktifVardiya = null;
+        continue;
+      }
+      const tarihSatiri: { col: number; tarih: string }[] = [];
+      for (let c = 1; c < cols; c++) {
+        const tarih = cellDate(sheet, r, c);
+        if (tarih) tarihSatiri.push({ col: c, tarih });
+      }
+      if (tarihSatiri.length >= 3) {
+        tarihler = tarihSatiri;
+        continue;
+      }
+      const etiket = normalizeName(`${a} ${b}`);
+      if (etiket.includes("GECE")) aktifVardiya = "GECE";
+      else if (etiket.includes("SABAH") || etiket.includes("GÜNDÜZ") || etiket.includes("GUNDUZ")) aktifVardiya = "SABAH";
+      if (etiket.includes("GEMİCİ") || etiket.includes("GEMICI")) aktifGorev = "Gemici";
+      else if (etiket.includes("KAPTAN") || aktifVardiya) aktifGorev = etiket.includes("GEMİCİ") || etiket.includes("GEMICI") ? "Gemici" : "Kaptan";
+      if (normalizeName(a).includes("GEMİCİ") || normalizeName(a).includes("GEMICI")) aktifGorev = "Gemici";
+      else if (aktifVardiya && !normalizeName(a).includes("GEMİCİ")) aktifGorev = "Kaptan";
       if (!aktifGemi || !aktifVardiya || !tarihler.length) continue;
       for (const t of tarihler) {
         const deger = cell(sheet, r, t.col);
-        if (!deger) continue;
-        fazlar.push({ gemiAd: aktifGemi, tip: sayfa.tip, tarih: t.tarih, vardiya: aktifVardiya, adlar: [deger] });
+        if (!deger || yerTutucu(deger)) continue;
+        fazlar.push({ gemiAd: aktifGemi, tip: sayfa.tip, tarih: t.tarih, vardiya: aktifVardiya, gorev: aktifGorev, adlar: [deger] });
       }
     }
   }
 
-  return { izinciler, sabitler, gunlukler, cezalar, fazlar, gemiler, uyarilar };
+  return { izinciler, sabitler, gunlukler, cezalar, izinler, donguler, fazlar, gemiler, uyarilar };
 }
 
 export function benzerAdlar(excelAdlari: string[], kayitliAdlar: string[]): AdEslesme[] {
@@ -220,7 +364,9 @@ export function degisiklikOzeti(ozet: ExcelOzet): string[] {
     `${ozet.sabitler.length} sabit personel`,
     `${ozet.gemiler.length} gemi`,
     `${ozet.gunlukler.length} günlük kayıt`,
+    `${ozet.izinler.length} izin`,
     `${ozet.cezalar.length} ceza`,
+    `${ozet.donguler.length} döngü kaydı`,
     `${ozet.fazlar.length} çizelge hücresi`,
     ...ozet.uyarilar,
   ];
