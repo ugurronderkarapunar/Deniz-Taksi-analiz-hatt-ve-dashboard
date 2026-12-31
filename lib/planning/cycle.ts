@@ -66,7 +66,7 @@ export function kayitEtiketi(metin: string): DonguEtiket | "İZİN" | "CEZA" | n
   if (!text) return null;
   if (text.includes("HAFTA İZN") || text.includes("HAFTA IZN")) return "HAFTA İZNİ";
   if (text.includes("CEZA")) return "CEZA";
-  if (text.includes("İZİN") || text.includes("IZIN") || text.includes("RAPOR") || text.includes("MAZERET")) return "İZİN";
+  if (text.includes("İZİN") || text.includes("IZIN") || text.includes("İZNİ") || text.includes("IZNI") || text.includes("RAPOR") || text.includes("MAZERET")) return "İZİN";
   return parseEtiket(metin);
 }
 
@@ -100,6 +100,17 @@ export function gunDurumu(
 
 export function grupFazi(fazBaslangic: string | null, tarih: string): DonguEtiket | null {
   return donguGunu("dongulu", fazBaslangic, "1.GÜNDÜZ", tarih);
+}
+
+/** 8-5 görevi olmayan ve gemi vardiyası anlatan not. Numarasız SABAH, GECE ve 2 GÜNDÜZ de sayılır. */
+export function gemiVardiyaNotu(metin: string): boolean {
+  const text = trUpper(metin);
+  if (!text || /8\s*[-/]\s*[568]/.test(text)) return false;
+  const etiket = kayitEtiketi(metin);
+  if (etiket === "İZİN" || etiket === "CEZA" || etiket === "HAFTA İZNİ") return false;
+  if (etiket === "VARDİYA ÇIKIŞI") return true;
+  return /(^|[^A-ZÇĞİÖŞÜ0-9])(SABAH|GECE|GÜNDÜZ|GUNDUZ|ÇIKIŞI?|CIKISI?)([^A-ZÇĞİÖŞÜ0-9]|$)/.test(text)
+    || /[12]\s*\.?\s*(GÜNDÜZ|GUNDUZ|GECE)/.test(text);
 }
 
 /** Günlük notlar aynı 6 günlük döngüye uyuyorsa başlangıcı döner. Çelişirse boş bırakır. */

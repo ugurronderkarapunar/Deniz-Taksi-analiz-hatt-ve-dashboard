@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { donguNotlardan, gunDurumu, kayitEtiketi } from "@/lib/planning/cycle";
 import { nobetVeSekizBes } from "@/lib/planning/duty";
 import { uygunluk } from "@/lib/planning/eligibility";
+import { exceldenPlan } from "@/lib/data/excel-aktar";
 import { benzerAdlar, excelOku } from "@/lib/planning/excel";
 import { hucreAdiEslesir } from "@/lib/planning/text";
 import { kisi, temelVeri } from "./fixture";
@@ -134,6 +135,80 @@ describe("excel", () => {
         { tarih: "2026-03-03", metin: "2.GÜNDÜZ KUMKAPI" },
       ]),
     ).toEqual({ baslangic: "2026-03-02", etiket: "1.GÜNDÜZ" });
+  });
+
+  it("8-5 notları ve hafta izni kişiyi döngülü yapmaz", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Ad Soyad", "Not", 46083, 46084, 46085, 46086, 46087],
+        ["Deneme Sekiz", "", "8-5", "8-5", "8-5", "8-5", "HAFTA İZNİ"],
+      ]),
+      "ANA İZİNCİLER",
+    );
+    const aktar = exceldenPlan(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    const kisi = aktar.veri.personel.find((p) => p.ad === "Deneme Sekiz");
+    expect(kisi?.donguTipi).toBe("sekiz_bes");
+    expect(kisi?.baslangicMesaisi).toBe("HAFTA İZNİ");
+  });
+
+  it("SABAH notu olan kişiyi 8-5 düzenine çevirmez", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Ad Soyad", "Not", 46083, 46084, 46085, 46086, 46087, 46088],
+        ["Deneme Sabah", "", "SABAH", "8-5", "8-5", "8-5", "8-5", "HAFTA İZNİ"],
+      ]),
+      "ANA İZİNCİLER",
+    );
+    const aktar = exceldenPlan(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    const kisi = aktar.veri.personel.find((p) => p.ad === "Deneme Sabah");
+    expect(kisi?.donguTipi).not.toBe("sekiz_bes");
+  });
+
+  it("numarasız gece notu olan kişiyi 8-5 düzenine çevirmez", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Ad Soyad", "Not", 46083, 46084, 46085, 46086, 46087, 46088],
+        ["Deneme Gece", "", "GECE HALİÇ 1", "8-5", "8-5", "8-5", "8-5", "HAFTA İZNİ"],
+      ]),
+      "ANA İZİNCİLER",
+    );
+    const aktar = exceldenPlan(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    const kisi = aktar.veri.personel.find((p) => p.ad === "Deneme Gece");
+    expect(kisi?.donguTipi).not.toBe("sekiz_bes");
+  });
+
+  it("gece izni notu 8-5 çalışanını gemi döngüsüne çevirmez", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Ad Soyad", "Not", 46083, 46084, 46085, 46086, 46087, 46088],
+        ["Deneme İzin", "", "GECE İZNİ", "8-5", "8-5", "8-5", "8-5", "HAFTA İZNİ"],
+      ]),
+      "ANA İZİNCİLER",
+    );
+    const aktar = exceldenPlan(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    expect(aktar.veri.personel.find((p) => p.ad === "Deneme İzin")?.donguTipi).toBe("sekiz_bes");
+  });
+
+  it("vardiya çıkışı notu olan kişiyi 8-5 düzenine çevirmez", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Ad Soyad", "Not", 46083, 46084, 46085, 46086, 46087, 46088],
+        ["Deneme Çıkış", "", "VARDİYA ÇIKIŞI", "8-5", "8-5", "8-5", "8-5", "HAFTA İZNİ"],
+      ]),
+      "ANA İZİNCİLER",
+    );
+    const aktar = exceldenPlan(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    expect(aktar.veri.personel.find((p) => p.ad === "Deneme Çıkış")?.donguTipi).not.toBe("sekiz_bes");
   });
 
   it("hafta izni notunu genel izin saymaz", () => {

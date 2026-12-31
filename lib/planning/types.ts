@@ -37,6 +37,8 @@ export interface Personel {
   unvan: Unvan;
   /** Dosyada ünvan yoksa ve çizelgeden çıkarılamadıysa atama yapılmaz. */
   unvanBelirsiz?: boolean;
+  /** Özel durumu olan kişi öneri ve Kumkapı listesine otomatik alınmaz. */
+  ozelDurum?: boolean;
   kadro: Kadro;
   donguTipi: DonguTipi | null;
   donguBaslangic: string | null;
