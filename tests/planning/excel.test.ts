@@ -58,6 +58,20 @@ describe("excel", () => {
     expect(ozet.sabitler.map((s) => s.ad).sort()).toEqual(["Gemici Bir", "Kaptan Bir", "Kaptan İki"]);
   });
 
+  it("ikinci gün etiketini birinci güne indirmez ve BUL içeren adı silmez", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Gemi", "Kaptan", "Döngü Başlangıç Tarihi", "Başlangıç Tarihinde Vardiyası", "Gemicisi"],
+        ["HALİÇ 1", "Bulut Deniz", "2026-03-02", "2. Gece", "Ece Yalın"],
+      ]),
+      "SABİTLER",
+    );
+    const ozet = excelOku(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    expect(ozet.donguler.find((d) => d.ad === "Bulut Deniz")?.vardiya).toBe("2.GECE");
+  });
+
   it("kısa adı uzun adın içinde eşleştirmez", () => {
     expect(hucreAdiEslesir("Ali Kaya", "Ali", ["Ali", "Ali Kaya"])).toBe(false);
     expect(hucreAdiEslesir("Ali Kaya", "Ali Kaya", ["Ali", "Ali Kaya"])).toBe(true);

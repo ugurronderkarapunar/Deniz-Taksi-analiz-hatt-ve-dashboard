@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import { excelSerialToISO } from "./dates";
+import { parseEtiket } from "./cycle";
 import { foldName, normalizeName, similarNames } from "./text";
 import type { DonguEtiket, GemiTipi, Unvan } from "./types";
 
@@ -105,17 +106,11 @@ function bounds(sheet: XLSX.WorkSheet): { rows: number; cols: number } {
 
 function yerTutucu(ad: string): boolean {
   const text = normalizeName(ad);
-  return !text || text.includes("BUL") || text === "KAPTAN" || text === "GEMİCİ" || text === "GEMICI" || text.includes("GRUP");
+  return !text || text === "GEMİCİ BUL" || text === "GEMICI BUL" || text === "KAPTAN BUL" || text === "KAPTAN" || text === "GEMİCİ" || text === "GEMICI" || /^[123]\.\s*GRUP$/.test(text);
 }
 
 function vardiyaEtiketi(raw: string): DonguEtiket | null {
-  const text = normalizeName(raw);
-  if (text.includes("HAFTA")) return "HAFTA İZNİ";
-  if (text.includes("ÇIKIŞ") || text.includes("CIKIS")) return "VARDİYA ÇIKIŞI";
-  if (text.includes("GECE")) return "1.GECE";
-  if (text.includes("GÜNDÜZ") || text.includes("GUNDUZ") || text.includes("SABAH")) return "1.GÜNDÜZ";
-  if (text.includes("8-5")) return "8-5";
-  return null;
+  return parseEtiket(raw);
 }
 
 function gemiAnahtar(ad: string): string {

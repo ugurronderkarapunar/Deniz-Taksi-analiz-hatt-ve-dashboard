@@ -266,7 +266,7 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
   };
 
   for (const gemi of paket.ozet.gemiler) {
-    if (!veri.gemiler.some((g) => normalizeName(g.ad) === normalizeName(gemi.ad))) {
+    if (!veri.gemiler.some((g) => foldName(g.ad).replace(/\s+/g, "") === foldName(gemi.ad).replace(/\s+/g, ""))) {
       veri.gemiler.push({ id: kimlik(), ad: gemi.ad, tip: gemi.tip, tekSabitEkip: false });
     }
   }
@@ -289,7 +289,7 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
   for (const dongu of paket.ozet.donguler ?? []) {
     const p = veri.personel.find((kisi) => normalizeName(kisi.ad) === normalizeName(esleme[dongu.ad] || dongu.ad));
     if (!p) continue;
-    p.donguTipi = "dongulu";
+    p.donguTipi = dongu.vardiya === "8-5" ? "sekiz_bes" : "dongulu";
     p.donguBaslangic = dongu.baslangic;
     p.baslangicMesaisi = dongu.vardiya;
     p.unvan = dongu.unvan;
@@ -332,6 +332,18 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
       bitis: ceza.bitis,
       aciklama: "Excel",
     });
+  }
+
+  for (const kisi of veri.personel.filter((p) => p.kadro === "izinci")) {
+    let kaptan = 0;
+    let gemici = 0;
+    for (const faz of paket.ozet.fazlar) {
+      if (!faz.adlar.some((ad) => normalizeName(ad) === normalizeName(kisi.ad) || normalizeName(ad) === normalizeName(esleme[kisi.ad] || ""))) continue;
+      if (faz.gorev === "Kaptan") kaptan += 1;
+      else gemici += 1;
+    }
+    if (kaptan > gemici) kisi.unvan = "Kaptan";
+    else if (gemici > kaptan) kisi.unvan = "Gemici";
   }
 
   for (const kisi of veri.personel) {
