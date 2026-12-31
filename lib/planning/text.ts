@@ -49,8 +49,14 @@ export function hucreAdiEslesir(hucre: string, ad: string, digerAdlar: string[])
   if (!gecer(a)) return false;
   return !digerAdlar.some((diger) => {
     const d = normalizeName(diger);
-    return d.length > a.length && gecer(d);
+    return d.length > a.length && gecer(d) && gecerIcinde(d, a);
   });
+}
+
+function gecerIcinde(uzun: string, kisa: string): boolean {
+  if (uzun === kisa) return true;
+  const kacis = kisa.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\p{L}])${kacis}([^\\p{L}]|$)`, "u").test(uzun);
 }
 
 export function similarNames(a: string, b: string): boolean {

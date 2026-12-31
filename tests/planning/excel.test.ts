@@ -43,6 +43,7 @@ describe("excel", () => {
   it("kısa adı uzun adın içinde eşleştirmez", () => {
     expect(hucreAdiEslesir("Ali Kaya", "Ali", ["Ali", "Ali Kaya"])).toBe(false);
     expect(hucreAdiEslesir("Ali Kaya", "Ali Kaya", ["Ali", "Ali Kaya"])).toBe(true);
+    expect(hucreAdiEslesir("Ali / Mehmet Can", "Ali", ["Ali", "Mehmet Can"])).toBe(true);
   });
 
   it("benzer adları eşleştirmek üzere listeler", () => {

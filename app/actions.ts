@@ -337,7 +337,11 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
         .filter((p): p is NonNullable<typeof p> => Boolean(p));
       if (!uyeler.length) continue;
       const adaylar = uyeler.flatMap((uye) => [uye.ad, ...(excelAdlari.get(normalizeName(uye.ad)) ?? [])]);
-      const tumAdlar = veri.personel.map((p) => p.ad);
+      const tumAdlar = [
+        ...veri.personel.map((p) => p.ad),
+        ...paket.ozet.izinciler.map((k) => k.ad),
+        ...paket.ozet.sabitler.map((k) => k.ad),
+      ];
       const eslesir = faz.adlar.some((hucre) => adaylar.some((ad) => hucreAdiEslesir(hucre, ad, tumAdlar)));
       if (!eslesir) continue;
       const liste = gorulen.get(ekip.id) ?? [];
