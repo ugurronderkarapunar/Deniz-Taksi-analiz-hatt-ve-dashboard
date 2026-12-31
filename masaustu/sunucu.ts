@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exceldenPlan } from "../lib/data/excel-aktar";
 import { ornekVeri } from "../lib/data/seed";
+import { gunBosluklari } from "../lib/planning/gaps";
 import { haftaYanPlan, haftaYerine, yerineAciklama } from "../lib/planning/yerine";
 import { izinPlani } from "../lib/planning/leave";
 import { uygunluk } from "../lib/planning/eligibility";
@@ -189,6 +190,14 @@ const sunucu = createServer(async (req, res) => {
         const gemi = veri.gemiler.find((g) => g.id === body.gemiId);
         if (!gemi) throw new Error("Gemi bulunamadı");
         gemi.tekSabitEkip = body.tekSabitEkip;
+        const tarihler = [...new Set(veri.atamalar.filter((a) => a.gemiId === gemi.id).map((a) => a.tarih))];
+        for (const tarih of tarihler) {
+          const bosluklar = gunBosluklari(veri, tarih).filter((b) => b.gemiId === gemi.id);
+          veri.atamalar = veri.atamalar.filter((a) => {
+            if (a.gemiId !== gemi.id || a.tarih !== tarih) return true;
+            return bosluklar.some((b) => b.vardiya === a.vardiya && b.gorev === a.gorev && b.kiminYerineId === a.kiminYerineId);
+          });
+        }
         kaydet(veri);
       });
       json(res, 200, { ok: true });
