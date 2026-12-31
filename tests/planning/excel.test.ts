@@ -150,6 +150,16 @@ describe("excel", () => {
     expect(plan.nobetler.some((n) => n.personelId === gececi.id)).toBe(false);
   });
 
+  it("nöbet ve gemi birlikte yazılan sabah notu kişiyi gemiye yazdırmaz", () => {
+    const veri = temelVeri();
+    const izinci = veri.personel.find((p) => p.kadro === "izinci" && p.unvan === "Kaptan" && p.baslangicMesaisi === "1.GÜNDÜZ");
+    if (!izinci) throw new Error("izinci yok");
+    veri.gunlukKayitlar.push({ id: "n3", personelId: izinci.id, tarih: "2026-03-02", metin: "1.GÜNDÜZ NÖBET HALİÇ 1" });
+    const sonuc = uygunluk(izinci, "2026-03-02", "SABAH", "Kaptan", veri);
+    expect(sonuc.uygun).toBe(false);
+    expect(sonuc.neden).toBe("O gün gemide yazılı");
+  });
+
   it("8-5 notu olan izinciyi gemiye yazmaz", () => {
     const veri = temelVeri();
     const izinci = veri.personel.find((p) => p.kadro === "izinci" && p.unvan === "Kaptan");

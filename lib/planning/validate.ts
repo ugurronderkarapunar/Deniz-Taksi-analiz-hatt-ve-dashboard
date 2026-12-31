@@ -11,7 +11,7 @@ export function cizelgeDogrula(veri: PlanVerisi, gunler: string[]): Dogrulama {
   const hatalar: string[] = [];
   for (const atama of veri.atamalar.filter((a) => gunler.includes(a.tarih))) {
     const ihlal = atamaIhlali(atama, veri);
-    if (ihlal && ihlal !== "Döngüsü bilinmiyor") hatalar.push(`${atama.tarih}: ${ihlal}`);
+    if (ihlal && !(atama.elle && ihlal === "Döngüsü bilinmiyor")) hatalar.push(`${atama.tarih}: ${ihlal}`);
     const kisi = veri.personel.find((p) => p.id === atama.gidenId);
     if (kisi && kisi.unvan !== atama.gorev) hatalar.push(`${atama.tarih}: ünvan ihlali`);
   }

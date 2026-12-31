@@ -3,12 +3,21 @@ import { cezaliMi, izinliMi } from "./leave";
 import { foldName, trUpper } from "./text";
 import type { Atama, Gemi, Personel, PlanVerisi, Unvan, Vardiya } from "./types";
 
-export function notEngeli(metin: string, gemiler: Gemi[] = []): "sekiz" | "nobet" | "gemi" | null {
+export function notEngelleri(metin: string, gemiler: Gemi[] = []): { sekiz: boolean; nobet: boolean; gemi: boolean } {
   const text = trUpper(metin);
-  if (/8\s*[-/]\s*[568]/.test(text)) return "sekiz";
-  if (text.includes("NÖBET") || text.includes("NOBET")) return "nobet";
   const anahtar = foldName(text).replace(/\s+/g, "");
-  if (gemiler.some((gemi) => anahtar.includes(foldName(gemi.ad).replace(/\s+/g, "")))) return "gemi";
+  return {
+    sekiz: /8\s*[-/]\s*[568]/.test(text),
+    nobet: text.includes("NÖBET") || text.includes("NOBET"),
+    gemi: gemiler.some((gemi) => anahtar.includes(foldName(gemi.ad).replace(/\s+/g, ""))),
+  };
+}
+
+export function notEngeli(metin: string, gemiler: Gemi[] = []): "sekiz" | "nobet" | "gemi" | null {
+  const engel = notEngelleri(metin, gemiler);
+  if (engel.sekiz) return "sekiz";
+  if (engel.gemi) return "gemi";
+  if (engel.nobet) return "nobet";
   return null;
 }
 
@@ -40,10 +49,10 @@ export function uygunluk(
 
   const kayit = veri.gunlukKayitlar.find((k) => k.personelId === kisi.id && k.tarih === tarih);
   if (kayit) {
-    const engel = notEngeli(kayit.metin, veri.gemiler ?? []);
-    if (engel === "sekiz") return { uygun: false, neden: "O gün 8-5 görevde", bilinmiyor: false };
-    if (engel === "nobet" && vardiya === "GECE") return { uygun: false, neden: "O akşam nöbette", bilinmiyor: false };
-    if (engel === "gemi") return { uygun: false, neden: "O gün gemide yazılı", bilinmiyor: false };
+    const engel = notEngelleri(kayit.metin, veri.gemiler ?? []);
+    if (engel.sekiz) return { uygun: false, neden: "O gün 8-5 görevde", bilinmiyor: false };
+    if (engel.gemi) return { uygun: false, neden: "O gün gemide yazılı", bilinmiyor: false };
+    if (engel.nobet && vardiya === "GECE") return { uygun: false, neden: "O akşam nöbette", bilinmiyor: false };
   }
 
   const baska = veri.atamalar.some(
@@ -71,7 +80,7 @@ export function atamaIhlali(atama: Atama, veri: PlanVerisi): string | null {
   const kisi = veri.personel.find((p) => p.id === atama.gidenId);
   if (!kisi) return "Kişi bulunamadı";
   const sonuc = uygunluk(kisi, atama.tarih, atama.vardiya, atama.gorev, veri, {
-    elle: true,
+    elle: atama.elle,
     haricAtamaId: atama.id,
   });
   return sonuc.uygun ? null : sonuc.neden;
