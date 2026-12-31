@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 import { benzerAdlar, excelOku } from "@/lib/planning/excel";
+import { hucreAdiEslesir } from "@/lib/planning/text";
 
 function kitap(): Buffer {
   const wb = XLSX.utils.book_new();
@@ -37,6 +38,11 @@ describe("excel", () => {
     expect(ozet.cezalar[0]?.bitis).toBeNull();
     expect(ozet.gemiler.some((g) => g.ad === "HALİÇ 1")).toBe(true);
     expect(ozet.sabitler).toHaveLength(6);
+  });
+
+  it("kısa adı uzun adın içinde eşleştirmez", () => {
+    expect(hucreAdiEslesir("Ali Kaya", "Ali", ["Ali", "Ali Kaya"])).toBe(false);
+    expect(hucreAdiEslesir("Ali Kaya", "Ali Kaya", ["Ali", "Ali Kaya"])).toBe(true);
   });
 
   it("benzer adları eşleştirmek üzere listeler", () => {

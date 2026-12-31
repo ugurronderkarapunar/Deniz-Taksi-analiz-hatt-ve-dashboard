@@ -14,7 +14,7 @@ import { benzerAdlar, degisiklikOzeti, excelOku } from "@/lib/planning/excel";
 import { izinPlani } from "@/lib/planning/leave";
 import { gunBosluklari } from "@/lib/planning/gaps";
 import { fazBaslangici } from "@/lib/planning/phase";
-import { normalizeName } from "@/lib/planning/text";
+import { hucreAdiEslesir, normalizeName } from "@/lib/planning/text";
 import type { IzinSecimi, PlanVerisi, Unvan, Vardiya } from "@/lib/planning/types";
 
 async function yazmaOturumu() {
@@ -337,7 +337,8 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
         .filter((p): p is NonNullable<typeof p> => Boolean(p));
       if (!uyeler.length) continue;
       const adaylar = uyeler.flatMap((uye) => [uye.ad, ...(excelAdlari.get(normalizeName(uye.ad)) ?? [])]);
-      const eslesir = faz.adlar.some((hucre) => adaylar.some((ad) => normalizeName(hucre).includes(normalizeName(ad))));
+      const tumAdlar = veri.personel.map((p) => p.ad);
+      const eslesir = faz.adlar.some((hucre) => adaylar.some((ad) => hucreAdiEslesir(hucre, ad, tumAdlar)));
       if (!eslesir) continue;
       const liste = gorulen.get(ekip.id) ?? [];
       liste.push({ tarih: faz.tarih, vardiya: faz.vardiya });

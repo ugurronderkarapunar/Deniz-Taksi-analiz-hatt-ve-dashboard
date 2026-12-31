@@ -36,6 +36,23 @@ export function levenshtein(a: string, b: string): number {
   return dp[a.length][b.length];
 }
 
+/** Hücredeki ad, başka bir adın parçası değilse eşleşir. Uzun ad kısa adın önüne geçer. */
+export function hucreAdiEslesir(hucre: string, ad: string, digerAdlar: string[]): boolean {
+  const h = normalizeName(hucre);
+  const a = normalizeName(ad);
+  if (!h || !a) return false;
+  const gecer = (aday: string) => {
+    if (h === aday) return true;
+    const kacis = aday.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^\\p{L}])${kacis}([^\\p{L}]|$)`, "u").test(h);
+  };
+  if (!gecer(a)) return false;
+  return !digerAdlar.some((diger) => {
+    const d = normalizeName(diger);
+    return d.length > a.length && gecer(d);
+  });
+}
+
 export function similarNames(a: string, b: string): boolean {
   const left = foldName(a);
   const right = foldName(b);
