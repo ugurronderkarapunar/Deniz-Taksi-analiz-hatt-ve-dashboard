@@ -1,7 +1,7 @@
 import * as XLSX from "xlsx";
 import { excelSerialToISO } from "./dates";
 import { parseEtiket } from "./cycle";
-import { foldName, normalizeName, similarNames } from "./text";
+import { foldName, hucreAdiEslesir, normalizeName, similarNames } from "./text";
 import type { DonguEtiket, GemiTipi, Unvan } from "./types";
 
 export interface ExcelKisi {
@@ -351,14 +351,19 @@ export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
     }
   }
 
+  const bilinenAdlar = [...izinciler, ...sabitler].map((kisi) => kisi.ad);
+  const hucredeVar = (hucre: string, ad: string) => {
+    if (hucreAdiEslesir(hucre, ad, bilinenAdlar)) return true;
+    const anahtar = foldName(ad).replace(/\s+/g, "");
+    return hucre.split(/[\/,&]/).some((parca) => foldName(parca).replace(/\s+/g, "") === anahtar);
+  };
   let unvansiz = 0;
   for (const kisi of izinciler) {
     if (kisi.unvan) continue;
     let kaptan = 0;
     let gemici = 0;
-    const anahtar = foldName(kisi.ad).replace(/\s+/g, "");
     for (const faz of fazlar) {
-      if (!faz.adlar.some((ad) => foldName(ad).replace(/\s+/g, "") === anahtar)) continue;
+      if (!faz.adlar.some((ad) => hucredeVar(ad, kisi.ad))) continue;
       if (faz.gorev === "Kaptan") kaptan += 1;
       else gemici += 1;
     }

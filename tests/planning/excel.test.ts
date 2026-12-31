@@ -109,14 +109,14 @@ describe("excel", () => {
     cizelge[2][2] = "SABAH";
     cizelge[2][3] = "SABAH";
     cizelge[3][0] = "KPT";
-    cizelge[3][1] = "İzinci Kaptan";
+    cizelge[3][1] = "İzinci Kaptan / Sabit Kaptan";
     cizelge[3][2] = "İzinci Kaptan";
     cizelge[4][0] = "GEMİCİ";
     cizelge[4][1] = "Sabit Gemici";
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cizelge), "DOLMUŞ");
     const ozet = excelOku(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
     expect(ozet.fazlar.some((f) => f.adlar.includes("SABAH"))).toBe(false);
-    expect(ozet.fazlar.filter((f) => f.gorev === "Kaptan").every((f) => f.adlar[0] === "İzinci Kaptan")).toBe(true);
+    expect(ozet.fazlar.some((f) => f.gorev === "Kaptan" && f.adlar[0]?.includes("/"))).toBe(true);
     expect(ozet.izinciler[0]?.unvan).toBe("Kaptan");
   });
 
