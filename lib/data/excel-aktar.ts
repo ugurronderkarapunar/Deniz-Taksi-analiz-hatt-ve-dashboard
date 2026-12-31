@@ -1,4 +1,4 @@
-import { donguNotlardan, kayitEtiketi } from "@/lib/planning/cycle";
+import { donguNotlardan, gemiVardiyaNotu } from "@/lib/planning/cycle";
 import { excelOku, type ExcelOzet } from "@/lib/planning/excel";
 import { fazBaslangici } from "@/lib/planning/phase";
 import { foldName, hucreAdiEslesir, normalizeName } from "@/lib/planning/text";
@@ -117,10 +117,7 @@ export function exceldenPlan(buffer: Buffer): { veri: PlanVerisi; uyarilar: stri
     if (kisi.baslangicMesaisi) continue;
     const kayitlar = veri.gunlukKayitlar.filter((k) => k.personelId === kisi.id);
     const sekizBes = kayitlar.filter((k) => /8\s*[-/]\s*[568]/.test(k.metin.toLocaleUpperCase("tr-TR")));
-    const dongulu = kayitlar.filter((k) => {
-      const etiket = kayitEtiketi(k.metin);
-      return etiket === "1.GÜNDÜZ" || etiket === "2.GÜNDÜZ" || etiket === "1.GECE" || etiket === "2.GECE" || etiket === "VARDİYA ÇIKIŞI";
-    });
+    const dongulu = kayitlar.filter((k) => gemiVardiyaNotu(k.metin));
     const hafta = kayitlar
       .filter((k) => /HAFTA İZN|HAFTA IZN/.test(k.metin.toLocaleUpperCase("tr-TR")))
       .map((k) => k.tarih)

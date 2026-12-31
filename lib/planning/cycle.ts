@@ -102,6 +102,14 @@ export function grupFazi(fazBaslangic: string | null, tarih: string): DonguEtike
   return donguGunu("dongulu", fazBaslangic, "1.GÜNDÜZ", tarih);
 }
 
+/** 8-5 görevi olmayan ve gemi vardiyası anlatan not. Numarasız SABAH, GECE ve 2 GÜNDÜZ de sayılır. */
+export function gemiVardiyaNotu(metin: string): boolean {
+  const text = trUpper(metin);
+  if (!text || /8\s*[-/]\s*[568]/.test(text)) return false;
+  return /(^|[^A-ZÇĞİÖŞÜ0-9])(SABAH|GECE|GÜNDÜZ|GUNDUZ|ÇIKIŞ|CIKIS)([^A-ZÇĞİÖŞÜ0-9]|$)/.test(text)
+    || /[12]\s*\.?\s*(GÜNDÜZ|GUNDUZ|GECE)/.test(text);
+}
+
 /** Günlük notlar aynı 6 günlük döngüye uyuyorsa başlangıcı döner. Çelişirse boş bırakır. */
 export function donguNotlardan(kayitlar: { tarih: string; metin: string }[]): { baslangic: string; etiket: DonguEtiket } | null {
   const etiketler = kayitlar

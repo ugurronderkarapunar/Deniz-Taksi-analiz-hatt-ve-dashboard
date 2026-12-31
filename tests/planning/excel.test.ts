@@ -168,6 +168,21 @@ describe("excel", () => {
     expect(kisi?.donguTipi).not.toBe("sekiz_bes");
   });
 
+  it("numarasız gece notu olan kişiyi 8-5 düzenine çevirmez", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Ad Soyad", "Not", 46083, 46084, 46085, 46086, 46087, 46088],
+        ["Deneme Gece", "", "GECE HALİÇ 1", "8-5", "8-5", "8-5", "8-5", "HAFTA İZNİ"],
+      ]),
+      "ANA İZİNCİLER",
+    );
+    const aktar = exceldenPlan(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    const kisi = aktar.veri.personel.find((p) => p.ad === "Deneme Gece");
+    expect(kisi?.donguTipi).not.toBe("sekiz_bes");
+  });
+
   it("hafta izni notunu genel izin saymaz", () => {
     expect(kayitEtiketi("HAFTA İZNİ")).toBe("HAFTA İZNİ");
   });
