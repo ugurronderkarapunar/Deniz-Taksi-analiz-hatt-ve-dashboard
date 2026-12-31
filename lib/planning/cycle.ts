@@ -64,6 +64,7 @@ export function donguGunu(
 export function kayitEtiketi(metin: string): DonguEtiket | "İZİN" | "CEZA" | null {
   const text = trUpper(metin);
   if (!text) return null;
+  if (text.includes("HAFTA İZN") || text.includes("HAFTA IZN")) return "HAFTA İZNİ";
   if (text.includes("CEZA")) return "CEZA";
   if (text.includes("İZİN") || text.includes("IZIN") || text.includes("RAPOR") || text.includes("MAZERET")) return "İZİN";
   return parseEtiket(metin);

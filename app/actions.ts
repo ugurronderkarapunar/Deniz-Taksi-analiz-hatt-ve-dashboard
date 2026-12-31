@@ -9,7 +9,7 @@ import { createSupabaseServer } from "@/lib/supabase/server";
 import { otomatikDoldur } from "@/lib/planning/assign";
 import { weekDays } from "@/lib/planning/dates";
 import { nobetVeSekizBes } from "@/lib/planning/duty";
-import { uygunluk } from "@/lib/planning/eligibility";
+import { atamaIhlali, uygunluk } from "@/lib/planning/eligibility";
 import { donguNotlardan } from "@/lib/planning/cycle";
 import { benzerAdlar, degisiklikOzeti, excelOku } from "@/lib/planning/excel";
 import { izinPlani } from "@/lib/planning/leave";
@@ -206,13 +206,19 @@ export async function gemiTekEkip(gemiId: string, tek: boolean) {
   yenile();
 }
 
+function gecersizAtamalariSil(veri: PlanVerisi) {
+  veri.atamalar = veri.atamalar.filter((atama) => !atamaIhlali(atama, veri));
+}
+
 export async function unvanGuncelle(personelId: string, unvan: Unvan) {
   const oturum = await yazmaOturumu();
   const veri = await planYukle();
   const kisi = veri.personel.find((p) => p.id === personelId);
   if (!kisi) throw new Error("Kişi bulunamadı");
+  if (kisi.kadro !== "izinci") throw new Error("Sabit personelin ünvanı kadro satırından gelir");
   kisi.unvan = unvan;
   kisi.unvanBelirsiz = false;
+  gecersizAtamalariSil(veri);
   await planKaydet(oturum, veri, "Ünvan güncellendi");
   yenile();
 }
@@ -228,6 +234,7 @@ export async function gunlukKayitEkle(personelId: string, tarih: string, metin: 
   if (!halaGerekli) {
     veri.atamalar = veri.atamalar.filter((a) => !(a.tarih === tarih && a.kiminYerineId === personelId));
   }
+  gecersizAtamalariSil(veri);
   await planKaydet(oturum, veri, "Günlük kayıt");
   yenile();
 }
@@ -262,9 +269,11 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     const hedefAd = esleme[ad] || ad;
     const mevcut = adHaritasi.get(normalizeName(hedefAd));
     if (mevcut) {
-      if (unvan && mevcut.unvanBelirsiz) {
+      if (unvan && (mevcut.unvanBelirsiz || mevcut.kadro === "izinci")) {
         mevcut.unvan = unvan;
         mevcut.unvanBelirsiz = false;
+      } else if (!unvan && mevcut.kadro === "izinci" && kadro === "izinci" && mevcut.unvanBelirsiz) {
+        mevcut.unvanBelirsiz = true;
       }
       return mevcut;
     }
@@ -366,10 +375,14 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     }
     const sekizBes = kayitlar.filter((k) => /8\s*[-/]\s*[568]/.test(k.metin.toLocaleUpperCase("tr-TR")));
     const dongulu = kayitlar.filter((k) => /GÜNDÜZ|GUNDUZ|GECE|ÇIKIŞ|CIKIS/.test(k.metin.toLocaleUpperCase("tr-TR")));
-    if (sekizBes.length >= 4 && dongulu.length === 0) {
+    const hafta = kayitlar
+      .filter((k) => /HAFTA İZN|HAFTA IZN/.test(k.metin.toLocaleUpperCase("tr-TR")))
+      .map((k) => k.tarih)
+      .sort();
+    if (sekizBes.length >= 4 && dongulu.length === 0 && hafta[0]) {
       kisi.donguTipi = "sekiz_bes";
-      kisi.baslangicMesaisi = "8-5";
-      kisi.donguBaslangic = sekizBes.map((k) => k.tarih).sort()[0] ?? null;
+      kisi.baslangicMesaisi = "HAFTA İZNİ";
+      kisi.donguBaslangic = hafta[0];
     }
   }
 
@@ -412,6 +425,7 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     if (faz) ekip.fazBaslangic = faz;
   }
 
+  gecersizAtamalariSil(veri);
   await planKaydet(oturum, veri, "Excel yüklendi");
   await onizlemeSil(oturum, anahtar);
   yenile();

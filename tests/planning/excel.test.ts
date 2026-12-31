@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
-import { donguNotlardan, gunDurumu } from "@/lib/planning/cycle";
+import { donguNotlardan, gunDurumu, kayitEtiketi } from "@/lib/planning/cycle";
+import { nobetVeSekizBes } from "@/lib/planning/duty";
 import { uygunluk } from "@/lib/planning/eligibility";
 import { benzerAdlar, excelOku } from "@/lib/planning/excel";
 import { hucreAdiEslesir } from "@/lib/planning/text";
@@ -105,9 +106,9 @@ describe("excel", () => {
     cizelge[1][2] = 46084;
     cizelge[1][3] = 46085;
     cizelge[2][0] = "GÜN";
-    cizelge[2][1] = "SABAH";
-    cizelge[2][2] = "SABAH";
-    cizelge[2][3] = "SABAH";
+    cizelge[2][1] = "GUNDUZ";
+    cizelge[2][2] = "GUNDUZ";
+    cizelge[2][3] = "GUNDUZ";
     cizelge[3][0] = "KPT";
     cizelge[3][1] = "İzinci Kaptan / Sabit Kaptan";
     cizelge[3][2] = "İzinci Kaptan";
@@ -133,6 +134,20 @@ describe("excel", () => {
         { tarih: "2026-03-03", metin: "2.GÜNDÜZ KUMKAPI" },
       ]),
     ).toEqual({ baslangic: "2026-03-02", etiket: "1.GÜNDÜZ" });
+  });
+
+  it("hafta izni notunu genel izin saymaz", () => {
+    expect(kayitEtiketi("HAFTA İZNİ")).toBe("HAFTA İZNİ");
+  });
+
+  it("gemide yazılı gececiyi akşam nöbetine koymaz", () => {
+    const veri = temelVeri();
+    const gececi = veri.personel.find((p) => p.kadro === "izinci" && p.baslangicMesaisi === "1.GECE");
+    if (!gececi) throw new Error("gececi yok");
+    const tarih = gececi.donguBaslangic ?? "2026-03-02";
+    veri.gunlukKayitlar.push({ id: "n2", personelId: gececi.id, tarih, metin: "1.GECE HALİÇ 1" });
+    const plan = nobetVeSekizBes(veri, tarih);
+    expect(plan.nobetler.some((n) => n.personelId === gececi.id)).toBe(false);
   });
 
   it("8-5 notu olan izinciyi gemiye yazmaz", () => {

@@ -1,4 +1,5 @@
 import { gunDurumu } from "./cycle";
+import { notEngeli } from "./eligibility";
 import { cezaliMi, izinliMi } from "./leave";
 import { mesaiToplam } from "./overtime";
 import { sabitGorevli } from "./gaps";
@@ -18,7 +19,13 @@ export interface NobetPlani {
   idariIzin: SekizBesSatir[];
 }
 
+function notu(veri: PlanVerisi, tarih: string, kisiId: string): string | null {
+  return veri.gunlukKayitlar.find((k) => k.personelId === kisiId && k.tarih === tarih)?.metin ?? null;
+}
+
 function mesgul(veri: PlanVerisi, tarih: string, kisiId: string): boolean {
+  const metin = notu(veri, tarih, kisiId);
+  if (metin && notEngeli(metin, veri.gemiler)) return true;
   if (veri.atamalar.some((a) => a.tarih === tarih && a.gidenId === kisiId)) return true;
   for (const gemi of veri.gemiler) {
     for (const vardiya of ["SABAH", "GECE"] as const) {
@@ -91,6 +98,11 @@ export function nobetVeSekizBes(veri: PlanVerisi, tarih: string): NobetPlani {
     }
     const durum = gunDurumu(kisi, tarih, veri.gunlukKayitlar);
     if (izinliMi(veri.izinler, kisi.id, tarih)) continue;
+    const metin = notu(veri, tarih, kisi.id);
+    if (metin && notEngeli(metin, veri.gemiler) === "sekiz") {
+      ekle(kisi, "Günlük not");
+      continue;
+    }
     if (kisi.donguTipi === "sekiz_bes" && durum.etiket === "8-5") {
       ekle(kisi, "8-5 döngüsü");
       continue;

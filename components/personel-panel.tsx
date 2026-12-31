@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { cezaEkle, cezaSil, gunlukKayitEkle, unvanGuncelle } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import type { Ceza, Ekip, Gemi, Personel } from "@/lib/planning/types";
@@ -19,9 +20,11 @@ export function PersonelPanel({
 }) {
   const ad = (id: string | null) => personel.find((p) => p.id === id)?.ad ?? "—";
   const gemiAd = (id: string) => gemiler.find((g) => g.id === id)?.ad ?? id;
+  const [unvanHatasi, setUnvanHatasi] = useState<string | null>(null);
 
   return (
     <div className="space-y-4">
+      {unvanHatasi && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{unvanHatasi}</p>}
       <section className="overflow-x-auto rounded-xl border bg-white">
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left">
@@ -37,13 +40,18 @@ export function PersonelPanel({
               <tr key={p.id} className="border-t">
                 <td className="px-3 py-2">{p.ad}</td>
                 <td className="px-3 py-2">
-                  {yazabilir ? (
+                  {yazabilir && p.kadro === "izinci" ? (
                     <select
+                      key={`${p.id}-${p.unvanBelirsiz ? "bos" : p.unvan}`}
                       className="h-9 rounded border px-2"
-                      defaultValue={p.unvanBelirsiz ? "" : p.unvan}
+                      value={p.unvanBelirsiz ? "" : p.unvan}
                       onChange={(e) => {
                         const deger = e.target.value;
-                        if (deger === "Kaptan" || deger === "Gemici") void unvanGuncelle(p.id, deger);
+                        if (deger !== "Kaptan" && deger !== "Gemici") return;
+                        setUnvanHatasi(null);
+                        void unvanGuncelle(p.id, deger).catch((hata: unknown) => {
+                          setUnvanHatasi(hata instanceof Error ? hata.message : "Ünvan kaydedilemedi");
+                        });
                       }}
                     >
                       {p.unvanBelirsiz && <option value="">Ünvan seçin</option>}

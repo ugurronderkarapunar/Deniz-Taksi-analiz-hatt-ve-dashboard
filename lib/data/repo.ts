@@ -26,6 +26,11 @@ function tarih(value: unknown): string {
 
 type Supabase = NonNullable<Awaited<ReturnType<typeof createSupabaseServer>>>;
 
+async function unvanSutunuVar(supabase: Supabase) {
+  const { error } = await supabase.from("personel").select("unvan_belirsiz").limit(1);
+  if (error) throw new Error("Veritabanı güncellemesi eksik. supabase/migrations/003_unvan_belirsiz.sql dosyasını çalıştırın.");
+}
+
 async function tumSatirlar(supabase: Supabase, tablo: string) {
   const boyut = 1000;
   const satirlar: Record<string, unknown>[] = [];
@@ -42,6 +47,7 @@ export async function planYukle(deneme = 0): Promise<PlanVerisi> {
   if (demoAktif()) return demoVeri();
   const supabase = await createSupabaseServer();
   if (!supabase) throw new Error("Supabase ayarlı değil");
+  await unvanSutunuVar(supabase);
 
   const once = await supabase.from("plan_durum").select("surum").eq("id", 1).maybeSingle();
   if (once.error) throw new Error(once.error.message);
@@ -156,6 +162,7 @@ export async function planKaydet(oturum: Oturum, veri: PlanVerisi, islem: string
   }
   const supabase = await createSupabaseServer();
   if (!supabase) throw new Error("Supabase ayarlı değil");
+  await unvanSutunuVar(supabase);
 
   const onceki = await planYukle();
   const { error } = await supabase.rpc("plan_yaz", {

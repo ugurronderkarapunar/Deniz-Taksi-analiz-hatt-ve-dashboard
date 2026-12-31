@@ -3,6 +3,15 @@ import { cezaliMi, izinliMi } from "./leave";
 import { foldName, trUpper } from "./text";
 import type { Atama, Gemi, Personel, PlanVerisi, Unvan, Vardiya } from "./types";
 
+export function notEngeli(metin: string, gemiler: Gemi[] = []): "sekiz" | "nobet" | "gemi" | null {
+  const text = trUpper(metin);
+  if (/8\s*[-/]\s*[568]/.test(text)) return "sekiz";
+  if (text.includes("NÖBET") || text.includes("NOBET")) return "nobet";
+  const anahtar = foldName(text).replace(/\s+/g, "");
+  if (gemiler.some((gemi) => anahtar.includes(foldName(gemi.ad).replace(/\s+/g, "")))) return "gemi";
+  return null;
+}
+
 export interface Uygunluk {
   uygun: boolean;
   neden: string | null;
@@ -31,13 +40,10 @@ export function uygunluk(
 
   const kayit = veri.gunlukKayitlar.find((k) => k.personelId === kisi.id && k.tarih === tarih);
   if (kayit) {
-    const metin = trUpper(kayit.metin);
-    if (/8\s*[-/]\s*[568]/.test(metin)) return { uygun: false, neden: "O gün 8-5 görevde", bilinmiyor: false };
-    if ((metin.includes("NÖBET") || metin.includes("NOBET")) && vardiya === "GECE") {
-      return { uygun: false, neden: "O akşam nöbette", bilinmiyor: false };
-    }
-    const gemide = (veri.gemiler ?? []).some((gemi) => foldName(metin).replace(/\s+/g, "").includes(foldName(gemi.ad).replace(/\s+/g, "")));
-    if (gemide) return { uygun: false, neden: "O gün gemide yazılı", bilinmiyor: false };
+    const engel = notEngeli(kayit.metin, veri.gemiler ?? []);
+    if (engel === "sekiz") return { uygun: false, neden: "O gün 8-5 görevde", bilinmiyor: false };
+    if (engel === "nobet" && vardiya === "GECE") return { uygun: false, neden: "O akşam nöbette", bilinmiyor: false };
+    if (engel === "gemi") return { uygun: false, neden: "O gün gemide yazılı", bilinmiyor: false };
   }
 
   const baska = veri.atamalar.some(

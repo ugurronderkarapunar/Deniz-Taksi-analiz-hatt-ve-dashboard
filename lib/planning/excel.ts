@@ -330,7 +330,7 @@ export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
       }
       const satirEtiket = normalizeName(a);
       const hucreEtiket = normalizeName(b);
-      if (satirEtiket === "SABAH" || hucreEtiket === "SABAH" || satirEtiket === "GÜNDÜZ" || hucreEtiket === "GÜNDÜZ") {
+      if (satirEtiket === "SABAH" || hucreEtiket === "SABAH" || satirEtiket === "GÜNDÜZ" || hucreEtiket === "GÜNDÜZ" || satirEtiket === "GUNDUZ" || hucreEtiket === "GUNDUZ") {
         aktifVardiya = "SABAH";
         continue;
       }
