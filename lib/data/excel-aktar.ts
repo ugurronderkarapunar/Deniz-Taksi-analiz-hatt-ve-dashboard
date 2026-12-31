@@ -43,7 +43,8 @@ export function exceldenPlan(buffer: Buffer): { veri: PlanVerisi; uyarilar: stri
   const kisiEkle = (ad: string, kadro: "sabit" | "izinci", unvan: Unvan | undefined) => {
     const mevcut = adHaritasi.get(normalizeName(ad));
     if (mevcut) {
-      if (unvan && mevcut.unvanBelirsiz) {
+      if (kadro === "sabit") mevcut.kadro = "sabit";
+      if (unvan && (mevcut.unvanBelirsiz || kadro === "sabit")) {
         mevcut.unvan = unvan;
         mevcut.unvanBelirsiz = false;
       }
@@ -158,6 +159,10 @@ export function exceldenPlan(buffer: Buffer): { veri: PlanVerisi; uyarilar: stri
     if (!ekip) continue;
     const faz = fazBaslangici(liste);
     if (faz) ekip.fazBaslangic = faz;
+  }
+  for (const gemi of veri.gemiler) {
+    const gruplar = new Set(veri.ekipler.filter((e) => e.gemiId === gemi.id).map((e) => e.grupNo));
+    gemi.tekSabitEkip = gruplar.size === 1;
   }
 
   return { veri, uyarilar: ozet.uyarilar };

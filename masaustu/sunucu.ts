@@ -75,13 +75,15 @@ const sunucu = createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/hafta") {
       const veri = yukle();
-      const hafta = mondayOf(url.searchParams.get("hafta") || new Date().toISOString().slice(0, 10));
+      const bugun = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
+      const hafta = mondayOf(url.searchParams.get("hafta") || bugun);
       const gunler = weekDays(hafta);
       json(res, 200, {
         hafta,
         gunler,
         ornek: ornekMi(),
         personel: veri.personel.map((p) => ({ id: p.id, ad: p.ad, unvan: p.unvan, kadro: p.kadro, ozelDurum: Boolean(p.ozelDurum), unvanBelirsiz: Boolean(p.unvanBelirsiz) })),
+        gemiler: veri.gemiler.map((g) => ({ id: g.id, ad: g.ad, tekSabitEkip: g.tekSabitEkip })),
         yerine: haftaYerine(veri, gunler),
         yan: haftaYanPlan(veri, gunler),
       });
@@ -175,6 +177,18 @@ const sunucu = createServer(async (req, res) => {
         if (!kisi) throw new Error("Kişi bulunamadı");
         kisi.ozelDurum = body.ozelDurum;
         atamalariTemizle(veri, kisi.id);
+        kaydet(veri);
+      });
+      json(res, 200, { ok: true });
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/tek-ekip") {
+      const body = JSON.parse((await govdeOku(req)).toString("utf8")) as { gemiId: string; tekSabitEkip: boolean };
+      await sirayla(() => {
+        const veri = yukle();
+        const gemi = veri.gemiler.find((g) => g.id === body.gemiId);
+        if (!gemi) throw new Error("Gemi bulunamadı");
+        gemi.tekSabitEkip = body.tekSabitEkip;
         kaydet(veri);
       });
       json(res, 200, { ok: true });

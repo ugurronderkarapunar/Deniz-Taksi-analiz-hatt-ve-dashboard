@@ -211,6 +211,30 @@ describe("excel", () => {
     expect(aktar.veri.personel.find((p) => p.ad === "Deneme Çıkış")?.donguTipi).not.toBe("sekiz_bes");
   });
 
+  it("aynı ad sabit kadroda geçiyorsa izinci kaydı sabite çevrilir", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Ad Soyad", "Not", 46083],
+        ["Ortak Kaptan", "", "1.GÜNDÜZ"],
+      ]),
+      "ANA İZİNCİLER",
+    );
+    const sabit: string[][] = Array.from({ length: 4 }, () => Array(4).fill(""));
+    sabit[0][0] = "HALİÇ 1";
+    sabit[1][0] = "1.GRUP";
+    sabit[1][1] = "KAPTAN";
+    sabit[1][2] = "GEMİCİ";
+    sabit[2][1] = "Ortak Kaptan";
+    sabit[2][2] = "Sabit Gemici";
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sabit), "ANA SABİTLER DOLMUS");
+    const aktar = exceldenPlan(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    const kisi = aktar.veri.personel.find((p) => p.ad === "Ortak Kaptan");
+    expect(kisi?.kadro).toBe("sabit");
+    expect(aktar.veri.gemiler[0]?.tekSabitEkip).toBe(true);
+  });
+
   it("hafta izni notunu genel izin saymaz", () => {
     expect(kayitEtiketi("HAFTA İZNİ")).toBe("HAFTA İZNİ");
   });

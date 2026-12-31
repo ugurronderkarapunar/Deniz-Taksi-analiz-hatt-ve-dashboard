@@ -62,9 +62,14 @@
       <h2>İzinci ünvanı ve özel durum</h2>
       <div id="kisiler"></div>
     </section>
+    <section>
+      <h2>Tek sabit ekip</h2>
+      <p>Tek ekibi olan gemi pazar günü izinli sayılır. Gece ekibi yoksa gece boşluğu çıkar.</p>
+      <div id="gemiler"></div>
+    </section>
   </main>
   <script>
-    let hafta = new Date().toISOString().slice(0, 10);
+    let hafta = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
     const kacis = (deger) => String(deger).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const durum = document.getElementById("durum");
     function kaydir(gun) {
@@ -102,6 +107,8 @@
           ${p.unvanBelirsiz ? `<button data-unvan-kaydet="${kacis(p.id)}">Ünvanı kaydet</button>` : ""}
           <label><input type="checkbox" data-ozel="${kacis(p.id)}" ${p.ozelDurum ? "checked" : ""}/> Özel durum</label>
         </div>`).join("");
+      document.getElementById("gemiler").innerHTML = (veri.gemiler || []).map((g) => `
+        <label class="satir"><input type="checkbox" data-tek="${kacis(g.id)}" ${g.tekSabitEkip ? "checked" : ""}/> ${kacis(g.ad)}</label>`).join("");
     }
     function kart(s) {
       if (s.secilenAd) {
@@ -169,9 +176,11 @@
     document.body.onchange = async (e) => {
       const unvan = e.target.getAttribute && e.target.getAttribute("data-unvan");
       const ozel = e.target.getAttribute && e.target.getAttribute("data-ozel");
+      const tek = e.target.getAttribute && e.target.getAttribute("data-tek");
       if (unvan && e.target.value) await fetch("/api/unvan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ personelId: unvan, unvan: e.target.value }) });
       if (ozel) await fetch("/api/ozel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ personelId: ozel, ozelDurum: e.target.checked }) });
-      if (unvan || ozel) yenile();
+      if (tek) await fetch("/api/tek-ekip", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ gemiId: tek, tekSabitEkip: e.target.checked }) });
+      if (unvan || ozel || tek) yenile();
     };
     yenile();
   </script>

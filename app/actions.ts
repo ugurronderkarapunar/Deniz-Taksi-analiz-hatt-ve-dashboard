@@ -269,6 +269,7 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     const hedefAd = esleme[ad] || ad;
     const mevcut = adHaritasi.get(normalizeName(hedefAd));
     if (mevcut) {
+      if (kadro === "sabit") mevcut.kadro = "sabit";
       if (unvan && mevcut.unvanBelirsiz) {
         mevcut.unvan = unvan;
         mevcut.unvanBelirsiz = false;
