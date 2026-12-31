@@ -1,6 +1,7 @@
 import { gunDurumu } from "./cycle";
 import { cezaliMi, izinliMi } from "./leave";
-import type { Atama, Personel, PlanVerisi, Unvan, Vardiya } from "./types";
+import { foldName, trUpper } from "./text";
+import type { Atama, Gemi, Personel, PlanVerisi, Unvan, Vardiya } from "./types";
 
 export interface Uygunluk {
   uygun: boolean;
@@ -13,10 +14,11 @@ export function uygunluk(
   tarih: string,
   vardiya: Vardiya,
   gorev: Unvan,
-  veri: Pick<PlanVerisi, "gunlukKayitlar" | "izinler" | "cezalar" | "atamalar" | "nobetler">,
+  veri: Pick<PlanVerisi, "gunlukKayitlar" | "izinler" | "cezalar" | "atamalar" | "nobetler"> & { gemiler?: Gemi[] },
   opts?: { elle?: boolean; haricAtamaId?: string },
 ): Uygunluk {
   if (kisi.kadro !== "izinci") return { uygun: false, neden: "Yalnız izinci atanır", bilinmiyor: false };
+  if (kisi.unvanBelirsiz) return { uygun: false, neden: "Ünvan seçilmedi", bilinmiyor: true };
   if (kisi.unvan !== gorev) return { uygun: false, neden: "Ünvan uyuşmuyor", bilinmiyor: false };
   if (izinliMi(veri.izinler, kisi.id, tarih)) return { uygun: false, neden: "İzinli", bilinmiyor: false };
   if (cezaliMi(veri.cezalar, kisi.id, tarih)) return { uygun: false, neden: "Cezalı", bilinmiyor: false };
@@ -26,6 +28,17 @@ export function uygunluk(
   if (durum.etiket === "CEZA") return { uygun: false, neden: "Cezalı", bilinmiyor: false };
   if (durum.etiket === "VARDİYA ÇIKIŞI") return { uygun: false, neden: "Vardiya çıkışında", bilinmiyor: false };
   if (durum.etiket === "HAFTA İZNİ") return { uygun: false, neden: "Hafta izninde", bilinmiyor: false };
+
+  const kayit = veri.gunlukKayitlar.find((k) => k.personelId === kisi.id && k.tarih === tarih);
+  if (kayit) {
+    const metin = trUpper(kayit.metin);
+    if (/8\s*[-/]\s*[568]/.test(metin)) return { uygun: false, neden: "O gün 8-5 görevde", bilinmiyor: false };
+    if ((metin.includes("NÖBET") || metin.includes("NOBET")) && vardiya === "GECE") {
+      return { uygun: false, neden: "O akşam nöbette", bilinmiyor: false };
+    }
+    const gemide = (veri.gemiler ?? []).some((gemi) => foldName(metin).replace(/\s+/g, "").includes(foldName(gemi.ad).replace(/\s+/g, "")));
+    if (gemide) return { uygun: false, neden: "O gün gemide yazılı", bilinmiyor: false };
+  }
 
   const baska = veri.atamalar.some(
     (a) => a.gidenId === kisi.id && a.tarih === tarih && a.id !== opts?.haricAtamaId,

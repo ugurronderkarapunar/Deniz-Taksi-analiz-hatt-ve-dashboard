@@ -100,3 +100,19 @@ export function gunDurumu(
 export function grupFazi(fazBaslangic: string | null, tarih: string): DonguEtiket | null {
   return donguGunu("dongulu", fazBaslangic, "1.GÜNDÜZ", tarih);
 }
+
+/** Günlük notlar aynı 6 günlük döngüye uyuyorsa başlangıcı döner. Çelişirse boş bırakır. */
+export function donguNotlardan(kayitlar: { tarih: string; metin: string }[]): { baslangic: string; etiket: DonguEtiket } | null {
+  const etiketler = kayitlar
+    .map((kayit) => ({ tarih: kayit.tarih, etiket: kayitEtiketi(kayit.metin) }))
+    .filter((kayit): kayit is { tarih: string; etiket: DonguEtiket } => kayit.etiket !== null && kayit.etiket !== "İZİN" && kayit.etiket !== "CEZA" && DONGU_6.includes(kayit.etiket))
+    .sort((a, b) => a.tarih.localeCompare(b.tarih));
+  if (!etiketler.length) return null;
+  const ilk = etiketler[0];
+  const bas = DONGU_6.indexOf(ilk.etiket);
+  for (const kayit of etiketler) {
+    const beklenen = DONGU_6[(bas + diffDays(ilk.tarih, kayit.tarih)) % 6];
+    if (beklenen !== kayit.etiket) return null;
+  }
+  return { baslangic: ilk.tarih, etiket: ilk.etiket };
+}

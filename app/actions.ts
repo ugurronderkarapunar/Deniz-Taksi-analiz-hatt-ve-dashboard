@@ -10,6 +10,7 @@ import { otomatikDoldur } from "@/lib/planning/assign";
 import { weekDays } from "@/lib/planning/dates";
 import { nobetVeSekizBes } from "@/lib/planning/duty";
 import { uygunluk } from "@/lib/planning/eligibility";
+import { donguNotlardan } from "@/lib/planning/cycle";
 import { benzerAdlar, degisiklikOzeti, excelOku } from "@/lib/planning/excel";
 import { izinPlani } from "@/lib/planning/leave";
 import { gunBosluklari } from "@/lib/planning/gaps";
@@ -205,6 +206,17 @@ export async function gemiTekEkip(gemiId: string, tek: boolean) {
   yenile();
 }
 
+export async function unvanGuncelle(personelId: string, unvan: Unvan) {
+  const oturum = await yazmaOturumu();
+  const veri = await planYukle();
+  const kisi = veri.personel.find((p) => p.id === personelId);
+  if (!kisi) throw new Error("Kişi bulunamadı");
+  kisi.unvan = unvan;
+  kisi.unvanBelirsiz = false;
+  await planKaydet(oturum, veri, "Ünvan güncellendi");
+  yenile();
+}
+
 export async function gunlukKayitEkle(personelId: string, tarih: string, metin: string) {
   const oturum = await yazmaOturumu();
   const veri = await planYukle();
@@ -249,13 +261,20 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
   const kisiBulVeyaEkle = (ad: string, kadro: "sabit" | "izinci", unvan: Unvan | undefined) => {
     const hedefAd = esleme[ad] || ad;
     const mevcut = adHaritasi.get(normalizeName(hedefAd));
-    if (mevcut) return mevcut;
+    if (mevcut) {
+      if (unvan && mevcut.unvanBelirsiz) {
+        mevcut.unvan = unvan;
+        mevcut.unvanBelirsiz = false;
+      }
+      return mevcut;
+    }
     const yeni = {
       id: kimlik(),
       ad: hedefAd,
       unvan: unvan ?? "Gemici",
+      unvanBelirsiz: !unvan,
       kadro,
-      donguTipi: kadro === "izinci" ? ("dongulu" as const) : ("dongulu" as const),
+      donguTipi: "dongulu" as const,
       donguBaslangic: null,
       baslangicMesaisi: null,
       baslangicMesaiSaat: 0,
@@ -293,6 +312,7 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     p.donguBaslangic = dongu.baslangic;
     p.baslangicMesaisi = dongu.vardiya;
     p.unvan = dongu.unvan;
+    p.unvanBelirsiz = false;
   }
 
   for (const izin of paket.ozet.izinler ?? []) {
@@ -334,22 +354,17 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     });
   }
 
-  for (const kisi of veri.personel.filter((p) => p.kadro === "izinci")) {
-    let kaptan = 0;
-    let gemici = 0;
-    for (const faz of paket.ozet.fazlar) {
-      if (!faz.adlar.some((ad) => normalizeName(ad) === normalizeName(kisi.ad) || normalizeName(ad) === normalizeName(esleme[kisi.ad] || ""))) continue;
-      if (faz.gorev === "Kaptan") kaptan += 1;
-      else gemici += 1;
-    }
-    if (kaptan > gemici) kisi.unvan = "Kaptan";
-    else if (gemici > kaptan) kisi.unvan = "Gemici";
-  }
-
   for (const kisi of veri.personel) {
-    if (kisi.donguTipi) continue;
+    if (kisi.baslangicMesaisi) continue;
     const kayitlar = veri.gunlukKayitlar.filter((k) => k.personelId === kisi.id);
-    const sekizBes = kayitlar.filter((k) => k.metin.toLocaleUpperCase("tr-TR").includes("8-5"));
+    const dongu = donguNotlardan(kayitlar);
+    if (dongu) {
+      kisi.donguTipi = "dongulu";
+      kisi.donguBaslangic = dongu.baslangic;
+      kisi.baslangicMesaisi = dongu.etiket;
+      continue;
+    }
+    const sekizBes = kayitlar.filter((k) => /8\s*[-/]\s*[568]/.test(k.metin.toLocaleUpperCase("tr-TR")));
     const dongulu = kayitlar.filter((k) => /GÜNDÜZ|GUNDUZ|GECE|ÇIKIŞ|CIKIS/.test(k.metin.toLocaleUpperCase("tr-TR")));
     if (sekizBes.length >= 4 && dongulu.length === 0) {
       kisi.donguTipi = "sekiz_bes";
@@ -381,7 +396,9 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
         ...paket.ozet.izinciler.map((k) => k.ad),
         ...paket.ozet.sabitler.map((k) => k.ad),
       ];
-      const eslesir = faz.adlar.some((hucre) => adaylar.some((ad) => hucreAdiEslesir(hucre, ad, tumAdlar)));
+      const eslesir = faz.adlar.some((hucre) =>
+        adaylar.some((ad) => hucreAdiEslesir(hucre, ad, tumAdlar) || foldName(hucre).replace(/\s+/g, "") === foldName(ad).replace(/\s+/g, "")),
+      );
       if (!eslesir) continue;
       const liste = gorulen.get(ekip.id) ?? [];
       liste.push({ tarih: faz.tarih, vardiya: faz.vardiya });

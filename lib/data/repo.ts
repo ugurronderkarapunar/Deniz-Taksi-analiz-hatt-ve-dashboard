@@ -96,6 +96,7 @@ export async function planYukle(deneme = 0): Promise<PlanVerisi> {
       id: String(p.id),
       ad: String(p.ad),
       unvan: p.unvan as Unvan,
+      unvanBelirsiz: Boolean(p.unvan_belirsiz),
       kadro: p.kadro as Personel["kadro"],
       donguTipi: (p.dongu_tipi as DonguTipi | null) ?? null,
       donguBaslangic: p.dongu_baslangic ? tarih(p.dongu_baslangic) : null,

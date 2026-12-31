@@ -202,10 +202,14 @@ export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
       const tarih = cellDate(izinciSheet, 0, c);
       if (tarih) tarihler.push({ col: c, tarih });
     }
+    const unvanBaslik = normalizeName(cell(izinciSheet, 0, 1));
+    const unvanSutunu = unvanBaslik.includes("UNVAN") || unvanBaslik.includes("ÜNVAN") || unvanBaslik.includes("GÖREV");
     for (let r = 1; r < rows; r++) {
       const ad = cell(izinciSheet, r, 0);
       if (!ad || yerTutucu(ad)) continue;
-      izinciler.push({ ad, kadro: "izinci" });
+      const unvanYazi = unvanSutunu ? normalizeName(cell(izinciSheet, r, 1)) : "";
+      const unvan = unvanYazi.includes("KAPTAN") ? "Kaptan" : unvanYazi.includes("GEMİCİ") || unvanYazi.includes("GEMICI") ? "Gemici" : undefined;
+      izinciler.push({ ad, kadro: "izinci", unvan });
       for (const t of tarihler) {
         const metin = cell(izinciSheet, r, t.col);
         if (metin) gunlukler.push({ ad, tarih: t.tarih, metin });
@@ -324,21 +328,45 @@ export function excelOku(buffer: ArrayBuffer | Buffer): ExcelOzet {
         tarihler = tarihSatiri;
         continue;
       }
-      const etiket = normalizeName(`${a} ${b}`);
-      if (etiket.includes("GECE")) aktifVardiya = "GECE";
-      else if (etiket.includes("SABAH") || etiket.includes("GÜNDÜZ") || etiket.includes("GUNDUZ")) aktifVardiya = "SABAH";
-      if (etiket.includes("GEMİCİ") || etiket.includes("GEMICI")) aktifGorev = "Gemici";
-      else if (etiket.includes("KAPTAN") || aktifVardiya) aktifGorev = etiket.includes("GEMİCİ") || etiket.includes("GEMICI") ? "Gemici" : "Kaptan";
-      if (normalizeName(a).includes("GEMİCİ") || normalizeName(a).includes("GEMICI")) aktifGorev = "Gemici";
-      else if (aktifVardiya && !normalizeName(a).includes("GEMİCİ")) aktifGorev = "Kaptan";
+      const satirEtiket = normalizeName(a);
+      const hucreEtiket = normalizeName(b);
+      if (satirEtiket === "SABAH" || hucreEtiket === "SABAH" || satirEtiket === "GÜNDÜZ" || hucreEtiket === "GÜNDÜZ") {
+        aktifVardiya = "SABAH";
+        continue;
+      }
+      if (satirEtiket === "GECE" || hucreEtiket === "GECE") {
+        aktifVardiya = "GECE";
+        continue;
+      }
+      if (satirEtiket === "KPT" || satirEtiket === "KAPTAN" || satirEtiket.includes("KAPTAN")) aktifGorev = "Kaptan";
+      else if (satirEtiket.includes("GEMİCİ") || satirEtiket.includes("GEMICI")) aktifGorev = "Gemici";
+      else continue;
       if (!aktifGemi || !aktifVardiya || !tarihler.length) continue;
       for (const t of tarihler) {
         const deger = cell(sheet, r, t.col);
-        if (!deger || yerTutucu(deger)) continue;
+        const degerEtiket = normalizeName(deger);
+        if (!deger || yerTutucu(deger) || degerEtiket === "SABAH" || degerEtiket === "GECE") continue;
         fazlar.push({ gemiAd: aktifGemi, tip: sayfa.tip, tarih: t.tarih, vardiya: aktifVardiya, gorev: aktifGorev, adlar: [deger] });
       }
     }
   }
+
+  let unvansiz = 0;
+  for (const kisi of izinciler) {
+    if (kisi.unvan) continue;
+    let kaptan = 0;
+    let gemici = 0;
+    const anahtar = foldName(kisi.ad).replace(/\s+/g, "");
+    for (const faz of fazlar) {
+      if (!faz.adlar.some((ad) => foldName(ad).replace(/\s+/g, "") === anahtar)) continue;
+      if (faz.gorev === "Kaptan") kaptan += 1;
+      else gemici += 1;
+    }
+    if (kaptan > gemici) kisi.unvan = "Kaptan";
+    else if (gemici > kaptan) kisi.unvan = "Gemici";
+    else unvansiz += 1;
+  }
+  if (unvansiz) uyarilar.push(`${unvansiz} izincinin ünvanı dosyada yok. Personel ekranından seçilmeden atanmazlar.`);
 
   return { izinciler, sabitler, gunlukler, cezalar, izinler, donguler, fazlar, gemiler, uyarilar };
 }

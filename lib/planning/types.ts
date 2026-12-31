@@ -35,6 +35,8 @@ export interface Personel {
   id: string;
   ad: string;
   unvan: Unvan;
+  /** Dosyada ünvan yoksa ve çizelgeden çıkarılamadıysa atama yapılmaz. */
+  unvanBelirsiz?: boolean;
   kadro: Kadro;
   donguTipi: DonguTipi | null;
   donguBaslangic: string | null;

@@ -19,7 +19,8 @@ Bu uygulamayı kod yazmadan yayına almak için aşağıdaki adımları sırayla
 3. Bu depodaki `supabase/migrations/001_schema.sql` dosyasını bilgisayarınızda açın, tümünü kopyalayın.
 4. SQL Editor'e yapıştırın ve **Run** deyin.
 5. Ardından `supabase/migrations/002_kayit_guvenligi.sql` dosyasını aynı şekilde çalıştırın.
-6. Yeşil başarı yazısı görmelisiniz.
+6. Son olarak `supabase/migrations/003_unvan_belirsiz.sql` dosyasını çalıştırın. Bu dosya, ünvanı Excel'de yazmayan izincinin ünvan seçilene kadar atanmamasını sağlar.
+7. Yeşil başarı yazısı görmelisiniz.
 
 ## 3. Herkese açık kaydı kapatma
 

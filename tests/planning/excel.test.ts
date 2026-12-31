@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
+import { donguNotlardan, gunDurumu } from "@/lib/planning/cycle";
+import { uygunluk } from "@/lib/planning/eligibility";
 import { benzerAdlar, excelOku } from "@/lib/planning/excel";
 import { hucreAdiEslesir } from "@/lib/planning/text";
+import { kisi, temelVeri } from "./fixture";
 
 function kitap(): Buffer {
   const wb = XLSX.utils.book_new();
@@ -76,6 +79,70 @@ describe("excel", () => {
     expect(hucreAdiEslesir("Ali Kaya", "Ali", ["Ali", "Ali Kaya"])).toBe(false);
     expect(hucreAdiEslesir("Ali Kaya", "Ali Kaya", ["Ali", "Ali Kaya"])).toBe(true);
     expect(hucreAdiEslesir("Ali / Mehmet Can", "Ali", ["Ali", "Mehmet Can"])).toBe(true);
+  });
+
+  it("çizelgede vardiya yazısını kişi adı saymaz ve kaptan satırından ünvan çıkarır", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ["Ad Soyad", "Not", 46083, 46084],
+        ["İzinci Kaptan", "HALİÇ 1", "1.GÜNDÜZ", "2.GÜNDÜZ"],
+      ]),
+      "ANA İZİNCİLER",
+    );
+    const sabit: string[][] = Array.from({ length: 4 }, () => Array(4).fill(""));
+    sabit[0][0] = "HALİÇ 1";
+    sabit[1][0] = "1.GRUP";
+    sabit[1][1] = "KAPTAN";
+    sabit[1][2] = "GEMİCİ";
+    sabit[2][1] = "Sabit Kaptan";
+    sabit[2][2] = "Sabit Gemici";
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sabit), "ANA SABİTLER DOLMUS");
+    const cizelge: (string | number)[][] = Array.from({ length: 6 }, () => Array(4).fill(""));
+    cizelge[0][0] = "HALİÇ 1";
+    cizelge[1][1] = 46083;
+    cizelge[1][2] = 46084;
+    cizelge[1][3] = 46085;
+    cizelge[2][0] = "GÜN";
+    cizelge[2][1] = "SABAH";
+    cizelge[2][2] = "SABAH";
+    cizelge[2][3] = "SABAH";
+    cizelge[3][0] = "KPT";
+    cizelge[3][1] = "İzinci Kaptan";
+    cizelge[3][2] = "İzinci Kaptan";
+    cizelge[4][0] = "GEMİCİ";
+    cizelge[4][1] = "Sabit Gemici";
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cizelge), "DOLMUŞ");
+    const ozet = excelOku(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+    expect(ozet.fazlar.some((f) => f.adlar.includes("SABAH"))).toBe(false);
+    expect(ozet.fazlar.filter((f) => f.gorev === "Kaptan").every((f) => f.adlar[0] === "İzinci Kaptan")).toBe(true);
+    expect(ozet.izinciler[0]?.unvan).toBe("Kaptan");
+  });
+
+  it("anlaşılmayan günlük notu döngüye geri düşürmez", () => {
+    const kisiKayit = kisi("p1", "Deneme", "Gemici", "izinci", "1.GÜNDÜZ");
+    const durum = gunDurumu(kisiKayit, "2026-03-02", [{ id: "k", personelId: "p1", tarih: "2026-03-02", metin: "24" }]);
+    expect(durum.bilinmiyor).toBe(true);
+  });
+
+  it("uyumlu günlük notlardan döngü başlangıcı çıkarır", () => {
+    expect(
+      donguNotlardan([
+        { tarih: "2026-03-02", metin: "1.GÜNDÜZ" },
+        { tarih: "2026-03-03", metin: "2.GÜNDÜZ KUMKAPI" },
+      ]),
+    ).toEqual({ baslangic: "2026-03-02", etiket: "1.GÜNDÜZ" });
+  });
+
+  it("8-5 notu olan izinciyi gemiye yazmaz", () => {
+    const veri = temelVeri();
+    const izinci = veri.personel.find((p) => p.kadro === "izinci" && p.unvan === "Kaptan");
+    if (!izinci) throw new Error("izinci yok");
+    veri.gunlukKayitlar.push({ id: "n1", personelId: izinci.id, tarih: "2026-03-02", metin: "1.GÜNDÜZ KUMKAPI 8-5" });
+    const sonuc = uygunluk(izinci, "2026-03-02", "SABAH", "Kaptan", veri);
+    expect(sonuc.uygun).toBe(false);
+    expect(sonuc.neden).toBe("O gün 8-5 görevde");
   });
 
   it("benzer adları eşleştirmek üzere listeler", () => {

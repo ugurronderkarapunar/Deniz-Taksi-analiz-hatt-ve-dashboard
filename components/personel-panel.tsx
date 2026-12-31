@@ -1,6 +1,6 @@
 "use client";
 
-import { cezaEkle, cezaSil, gunlukKayitEkle } from "@/app/actions";
+import { cezaEkle, cezaSil, gunlukKayitEkle, unvanGuncelle } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import type { Ceza, Ekip, Gemi, Personel } from "@/lib/planning/types";
 
@@ -36,7 +36,22 @@ export function PersonelPanel({
             {personel.map((p) => (
               <tr key={p.id} className="border-t">
                 <td className="px-3 py-2">{p.ad}</td>
-                <td className="px-3 py-2">{p.unvan}</td>
+                <td className="px-3 py-2">
+                  {yazabilir ? (
+                    <select
+                      className="h-9 rounded border px-2"
+                      defaultValue={p.unvanBelirsiz ? "" : p.unvan}
+                      onChange={(e) => {
+                        const deger = e.target.value;
+                        if (deger === "Kaptan" || deger === "Gemici") void unvanGuncelle(p.id, deger);
+                      }}
+                    >
+                      {p.unvanBelirsiz && <option value="">Ünvan seçin</option>}
+                      <option value="Kaptan">Kaptan</option>
+                      <option value="Gemici">Gemici</option>
+                    </select>
+                  ) : p.unvanBelirsiz ? "Ünvan seçilmedi" : p.unvan}
+                </td>
                 <td className="px-3 py-2">{p.kadro === "sabit" ? "Sabitçi" : "İzinci"}</td>
                 <td className="px-3 py-2">{p.donguTipi === "sekiz_bes" ? "8-5" : p.donguTipi === "dongulu" ? "Döngülü" : "Bilinmiyor"} · {p.baslangicMesaisi ?? "—"}</td>
               </tr>
