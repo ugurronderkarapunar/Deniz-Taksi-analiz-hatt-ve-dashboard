@@ -36,6 +36,7 @@ export function uygunluk(
   opts?: { elle?: boolean; haricAtamaId?: string },
 ): Uygunluk {
   if (kisi.kadro !== "izinci") return { uygun: false, neden: "Yalnız izinci atanır", bilinmiyor: false };
+  if (kisi.ozelDurum) return { uygun: false, neden: "Özel durum", bilinmiyor: false };
   if (kisi.unvanBelirsiz) return { uygun: false, neden: "Ünvan seçilmedi", bilinmiyor: true };
   if (kisi.unvan !== gorev) return { uygun: false, neden: "Ünvan uyuşmuyor", bilinmiyor: false };
   if (izinliMi(veri.izinler, kisi.id, tarih)) return { uygun: false, neden: "İzinli", bilinmiyor: false };
