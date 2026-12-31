@@ -10,7 +10,7 @@ import { otomatikDoldur } from "@/lib/planning/assign";
 import { weekDays } from "@/lib/planning/dates";
 import { nobetVeSekizBes } from "@/lib/planning/duty";
 import { atamaIhlali, uygunluk } from "@/lib/planning/eligibility";
-import { donguNotlardan } from "@/lib/planning/cycle";
+import { donguNotlardan, kayitEtiketi } from "@/lib/planning/cycle";
 import { benzerAdlar, degisiklikOzeti, excelOku } from "@/lib/planning/excel";
 import { izinPlani } from "@/lib/planning/leave";
 import { gunBosluklari } from "@/lib/planning/gaps";
@@ -365,7 +365,10 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     if (kisi.baslangicMesaisi) continue;
     const kayitlar = veri.gunlukKayitlar.filter((k) => k.personelId === kisi.id);
     const sekizBes = kayitlar.filter((k) => /8\s*[-/]\s*[568]/.test(k.metin.toLocaleUpperCase("tr-TR")));
-    const dongulu = kayitlar.filter((k) => /GÜNDÜZ|GUNDUZ|GECE|ÇIKIŞ|CIKIS/.test(k.metin.toLocaleUpperCase("tr-TR")));
+    const dongulu = kayitlar.filter((k) => {
+      const etiket = kayitEtiketi(k.metin);
+      return etiket === "1.GÜNDÜZ" || etiket === "2.GÜNDÜZ" || etiket === "1.GECE" || etiket === "2.GECE" || etiket === "VARDİYA ÇIKIŞI";
+    });
     const hafta = kayitlar
       .filter((k) => /HAFTA İZN|HAFTA IZN/.test(k.metin.toLocaleUpperCase("tr-TR")))
       .map((k) => k.tarih)
