@@ -6,3 +6,13 @@ __pycache__/
 *.pyc
 .venv/
 .streamlit/secrets.toml
+
+# Next.js
+node_modules/
+.next/
+out/
+.env
+.env.local
+.env*.local
+*.tsbuildinfo
+masaustu/veri/
