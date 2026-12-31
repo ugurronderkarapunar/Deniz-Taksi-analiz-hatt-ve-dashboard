@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const sql = readFileSync("supabase/migrations/001_schema.sql", "utf8");
+const sql = readFileSync("supabase/migrations/001_schema.sql", "utf8") + readFileSync("supabase/migrations/002_kayit_guvenligi.sql", "utf8");
 
 const tablolar = [
   "gemiler",
@@ -16,6 +16,8 @@ const tablolar = [
   "resmi_tatiller",
   "denetim_kayitlari",
   "profiller",
+  "plan_durum",
+  "excel_onizleme",
 ];
 
 describe("RLS şeması", () => {

@@ -4,10 +4,11 @@ import { demoAktif } from "@/lib/data/demo-store";
 import { oturumAl } from "@/lib/auth/session";
 import { redirect } from "next/navigation";
 
-export default async function GirisPage() {
+export default async function GirisPage({ searchParams }: { searchParams: Promise<{ hata?: string }> }) {
   const oturum = await oturumAl();
   if (oturum) redirect("/");
   const demo = demoAktif();
+  const { hata } = await searchParams;
 
   async function action(formData: FormData) {
     "use server";
@@ -28,6 +29,7 @@ export default async function GirisPage() {
           <input name="sifre" type="password" required className="mt-1 h-11 w-full rounded-md border border-slate-300 px-3" />
         </label>
         <Button type="submit" className="w-full">Giriş yap</Button>
+        {hata && <p className="text-sm text-red-700">{hata}</p>}
       </form>
       {demo && (
         <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">

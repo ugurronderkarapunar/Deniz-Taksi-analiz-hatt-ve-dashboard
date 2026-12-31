@@ -10,6 +10,8 @@ export default async function NobetPage({ searchParams }: { searchParams: Promis
   const { tarih = "2026-03-02" } = await searchParams;
   const veri = await planYukle();
   const plan = nobetVeSekizBes(veri, tarih);
+  const kayitliNobet = veri.nobetler.filter((n) => n.tarih === tarih);
+  const gosterilenNobet = kayitliNobet.length ? kayitliNobet : plan.nobetler;
   const yazabilir = oturum.rol === "planlayici";
   const ad = (id: string) => veri.personel.find((p) => p.id === id)?.ad ?? id;
 
@@ -30,10 +32,10 @@ export default async function NobetPage({ searchParams }: { searchParams: Promis
         <h2 className="font-medium">Akşam nöbeti</h2>
         <p className="text-xs text-slate-500">Kumkapı hedefi {veri.ayarlar.kumkapiAksam} kişi. Gemiye yazılmamış uygun gececi yetmezse liste kısa kalır.</p>
         <ul className="mt-2 text-sm">
-          {plan.nobetler.map((n) => (
+          {gosterilenNobet.map((n) => (
             <li key={n.id}>{n.yer} · {ad(n.personelId)}{n.elle ? " · elle" : ""}</li>
           ))}
-          {plan.nobetler.length === 0 && <li>Henüz nöbet yok.</li>}
+          {gosterilenNobet.length === 0 && <li>Henüz nöbet yok.</li>}
         </ul>
       </section>
       <section className="mt-4 rounded-xl border bg-white p-3">

@@ -22,9 +22,7 @@ export const DEMO_KULLANICILAR: DemoKullanici[] = [
 ];
 
 export function demoAktif(): boolean {
-  if (process.env.PLANLAMA_DEMO === "1") return true;
-  // Supabase anahtarı yoksa uydurma örnek veri kullanılır. Canlı kayıt için anahtarlar gerekir.
-  return !process.env.NEXT_PUBLIC_SUPABASE_URL;
+  return process.env.PLANLAMA_DEMO === "1";
 }
 
 function durum(): DemoDurum {

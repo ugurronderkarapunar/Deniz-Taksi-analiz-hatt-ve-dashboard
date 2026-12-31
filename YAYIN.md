@@ -18,7 +18,8 @@ Bu uygulamayı kod yazmadan yayına almak için aşağıdaki adımları sırayla
 2. **New query** deyin.
 3. Bu depodaki `supabase/migrations/001_schema.sql` dosyasını bilgisayarınızda açın, tümünü kopyalayın.
 4. SQL Editor'e yapıştırın ve **Run** deyin.
-5. Yeşil başarı yazısı görmelisiniz.
+5. Ardından `supabase/migrations/002_kayit_guvenligi.sql` dosyasını aynı şekilde çalıştırın.
+6. Yeşil başarı yazısı görmelisiniz.
 
 ## 3. Herkese açık kaydı kapatma
 

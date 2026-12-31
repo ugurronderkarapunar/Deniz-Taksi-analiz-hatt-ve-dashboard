@@ -1,4 +1,4 @@
-import { grupFazi, vardiyaOf } from "./cycle";
+import { grupFazi, gunDurumu, vardiyaOf } from "./cycle";
 import { isSunday } from "./dates";
 import { cezaliMi, yerineGerekliMi } from "./leave";
 import type { Ekip, Gemi, Personel, PlanVerisi, Unvan, Vardiya } from "./types";
@@ -61,6 +61,18 @@ function slotBosluk(
       neden: "Sabit personel cezalı",
     };
   }
+  const kayit = gunDurumu(kisi, tarih, veri.gunlukKayitlar);
+  if (kayit.kaynak === "kayit" && (kayit.etiket === "İZİN" || kayit.etiket === "CEZA")) {
+    return {
+      tarih,
+      gemiId: gemi.id,
+      gemiAd: gemi.ad,
+      vardiya,
+      gorev,
+      kiminYerineId: kisi.id,
+      neden: kayit.etiket === "İZİN" ? "Sabit personel izinli" : "Sabit personel cezalı",
+    };
+  }
   return null;
 }
 
@@ -71,9 +83,9 @@ function gorevId(ekip: Ekip, gorev: Unvan): string | null {
 export function gunBosluklari(veri: PlanVerisi, tarih: string): Bosluk[] {
   const bosluklar: Bosluk[] = [];
   for (const gemi of veri.gemiler) {
-    const ekipler = veri.ekipler.filter((e) => e.gemiId === gemi.id);
+    const ekipler = veri.ekipler.filter((e) => e.gemiId === gemi.id).sort((a, b) => a.grupNo - b.grupNo);
     if (gemi.tekSabitEkip) {
-      const ekip = ekipler[0];
+      const ekip = ekipler.find((e) => e.grupNo === 1) ?? ekipler[0];
       const pazar = isSunday(tarih);
       for (const gorev of ["Kaptan", "Gemici"] as Unvan[]) {
         if (pazar) {
@@ -145,11 +157,11 @@ export function sabitGorevli(
 ): Personel | null {
   const gemi = veri.gemiler.find((g) => g.id === gemiId);
   if (!gemi) return null;
-  const ekipler = veri.ekipler.filter((e) => e.gemiId === gemiId);
+  const ekipler = veri.ekipler.filter((e) => e.gemiId === gemiId).sort((a, b) => a.grupNo - b.grupNo);
   let ekip: Ekip | undefined;
   if (gemi.tekSabitEkip) {
     if (vardiya !== "SABAH" || isSunday(tarih)) return null;
-    ekip = ekipler[0];
+    ekip = ekipler.find((e) => e.grupNo === 1) ?? ekipler[0];
   } else {
     ekip = ekipler.find((e) => vardiyaOf(grupFazi(e.fazBaslangic, tarih)) === vardiya);
   }
@@ -158,5 +170,7 @@ export function sabitGorevli(
   const kisi = kisiBul(veri.personel, id);
   if (!kisi) return null;
   if (yerineGerekliMi(veri.izinler, kisi.id, tarih) || cezaliMi(veri.cezalar, kisi.id, tarih)) return null;
+  const kayit = gunDurumu(kisi, tarih, veri.gunlukKayitlar);
+  if (kayit.kaynak === "kayit" && (kayit.etiket === "İZİN" || kayit.etiket === "CEZA")) return null;
   return kisi;
 }

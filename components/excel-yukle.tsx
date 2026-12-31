@@ -53,7 +53,19 @@ export function ExcelYukle({ yazabilir }: { yazabilir: boolean }) {
         </label>
       ))}
       {anahtar && (
-        <Button type="button" onClick={() => excelOnayla(anahtar, secim)}>Onayla ve yükle</Button>
+        <Button
+          type="button"
+          onClick={async () => {
+            setHata(null);
+            try {
+              await excelOnayla(anahtar, secim);
+            } catch (e) {
+              setHata(e instanceof Error ? e.message : "Yükleme tamamlanamadı");
+            }
+          }}
+        >
+          Onayla ve yükle
+        </Button>
       )}
       {hata && <p className="text-sm text-red-700">{hata}</p>}
     </div>

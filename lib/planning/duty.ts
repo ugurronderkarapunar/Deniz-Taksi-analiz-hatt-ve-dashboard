@@ -62,7 +62,7 @@ export function nobetVeSekizBes(veri: PlanVerisi, tarih: string): NobetPlani {
       if (kullanilan.has(kisi.id)) continue;
       kullanilan.add(kisi.id);
       otomatik.push({
-        id: `nobet-${tarih}-${yer}-${kisi.id}`,
+        id: crypto.randomUUID(),
         tarih,
         yer,
         personelId: kisi.id,
@@ -90,6 +90,7 @@ export function nobetVeSekizBes(veri: PlanVerisi, tarih: string): NobetPlani {
       continue;
     }
     const durum = gunDurumu(kisi, tarih, veri.gunlukKayitlar);
+    if (izinliMi(veri.izinler, kisi.id, tarih)) continue;
     if (kisi.donguTipi === "sekiz_bes" && durum.etiket === "8-5") {
       ekle(kisi, "8-5 döngüsü");
       continue;

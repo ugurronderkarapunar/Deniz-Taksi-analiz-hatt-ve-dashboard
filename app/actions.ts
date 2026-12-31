@@ -3,14 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { demoAktif, demoGiris } from "@/lib/data/demo-store";
-import { denetimListesi, planGeriAl, planKaydet, planYukle } from "@/lib/data/repo";
+import { denetimListesi, onizlemeAl, onizlemeKaydet, onizlemeSil, planGeriAl, planKaydet, planYukle } from "@/lib/data/repo";
 import { demoOturumSil, demoOturumYaz, oturumAl } from "@/lib/auth/session";
 import { createSupabaseServer } from "@/lib/supabase/server";
 import { otomatikDoldur } from "@/lib/planning/assign";
 import { weekDays } from "@/lib/planning/dates";
 import { nobetVeSekizBes } from "@/lib/planning/duty";
 import { uygunluk } from "@/lib/planning/eligibility";
-import { benzerAdlar, degisiklikOzeti, excelOku, type ExcelOzet } from "@/lib/planning/excel";
+import { benzerAdlar, degisiklikOzeti, excelOku } from "@/lib/planning/excel";
 import { izinPlani } from "@/lib/planning/leave";
 import { normalizeName } from "@/lib/planning/text";
 import type { IzinSecimi, PlanVerisi, Unvan, Vardiya } from "@/lib/planning/types";
@@ -31,14 +31,14 @@ export async function girisYap(formData: FormData) {
   const sifre = String(formData.get("sifre") ?? "");
   if (demoAktif()) {
     const user = demoGiris(eposta, sifre);
-    if (!user) return { hata: "E-posta veya şifre hatalı." };
+    if (!user) redirect("/giris?hata=E-posta%20veya%20%C5%9Fifre%20hatal%C4%B1.");
     await demoOturumYaz(user.eposta);
     redirect("/");
   }
   const supabase = await createSupabaseServer();
-  if (!supabase) return { hata: "Supabase bağlantısı yok. Kurulum adımlarına bakın." };
+  if (!supabase) redirect("/giris?hata=Supabase%20ba%C4%9Flant%C4%B1s%C4%B1%20yok.");
   const { error } = await supabase.auth.signInWithPassword({ email: eposta, password: sifre });
-  if (error) return { hata: "E-posta veya şifre hatalı." };
+  if (error) redirect("/giris?hata=E-posta%20veya%20%C5%9Fifre%20hatal%C4%B1.");
   redirect("/");
 }
 
@@ -214,10 +214,8 @@ export async function gunlukKayitEkle(personelId: string, tarih: string, metin: 
   yenile();
 }
 
-const bekleyen = new Map<string, { ozet: ExcelOzet; eslesmeler: ReturnType<typeof benzerAdlar> }>();
-
 export async function excelOnizle(formData: FormData) {
-  await yazmaOturumu();
+  const oturum = await yazmaOturumu();
   const file = formData.get("dosya");
   if (!(file instanceof File)) throw new Error("Dosya seçin");
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -226,12 +224,8 @@ export async function excelOnizle(formData: FormData) {
   const adlar = [...ozet.izinciler, ...ozet.sabitler].map((k) => k.ad);
   const eslesmeler = benzerAdlar(adlar, veri.personel.map((p) => p.ad));
   const anahtar = crypto.randomUUID();
-  bekleyen.set(anahtar, { ozet, eslesmeler });
+  await onizlemeKaydet(oturum, anahtar, ozet);
   return { anahtar, satirlar: degisiklikOzeti(ozet), eslesmeler };
-}
-
-function uuidGibi(id: string): boolean {
-  return /^[0-9a-f-]{36}$/i.test(id);
 }
 
 function kimlik(): string {
@@ -240,8 +234,9 @@ function kimlik(): string {
 
 export async function excelOnayla(anahtar: string, esleme: Record<string, string>) {
   const oturum = await yazmaOturumu();
-  const paket = bekleyen.get(anahtar);
-  if (!paket) throw new Error("Önizleme süresi doldu. Dosyayı yeniden yükleyin.");
+  const ozet = await onizlemeAl(oturum, anahtar);
+  if (!ozet) throw new Error("Önizleme süresi doldu. Dosyayı yeniden yükleyin.");
+  const paket = { ozet };
   const veri = await planYukle();
   const adHaritasi = new Map(veri.personel.map((p) => [normalizeName(p.ad), p]));
 
@@ -293,6 +288,10 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
 
   for (const ceza of paket.ozet.cezalar) {
     const p = kisiBulVeyaEkle(ceza.ad, "izinci", undefined);
+    const varMi = veri.cezalar.some(
+      (c) => c.personelId === p.id && c.baslangic === ceza.baslangic && c.bitis === ceza.bitis && c.aciklama === "Excel",
+    );
+    if (varMi) continue;
     veri.cezalar.push({
       id: kimlik(),
       personelId: p.id,
@@ -302,22 +301,53 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     });
   }
 
-  // Çizelgeden faz: bir grubun kaptanı o gün sabah veya gece görünüyorsa fazı geri hesaplanır.
+  for (const kisi of veri.personel) {
+    const kayitlar = veri.gunlukKayitlar.filter((k) => k.personelId === kisi.id);
+    if (kayitlar.some((k) => k.metin.toLocaleUpperCase("tr-TR").includes("8-5"))) {
+      kisi.donguTipi = "sekiz_bes";
+      kisi.baslangicMesaisi = kisi.baslangicMesaisi ?? "8-5";
+      kisi.donguBaslangic = kisi.donguBaslangic ?? kayitlar.map((k) => k.tarih).sort()[0] ?? null;
+    }
+  }
+
+  const excelAdlari = new Map<string, string[]>();
+  for (const kisi of [...paket.ozet.izinciler, ...paket.ozet.sabitler]) {
+    const hedef = normalizeName(esleme[kisi.ad] || kisi.ad);
+    const liste = excelAdlari.get(hedef) ?? [];
+    liste.push(kisi.ad);
+    excelAdlari.set(hedef, liste);
+  }
+
+  const gorulen = new Map<string, { tarih: string; vardiya: "SABAH" | "GECE" }[]>();
   for (const faz of paket.ozet.fazlar) {
     const gemi = veri.gemiler.find((g) => normalizeName(g.ad) === normalizeName(faz.gemiAd));
     if (!gemi) continue;
     for (const ekip of veri.ekipler.filter((e) => e.gemiId === gemi.id)) {
       const kaptan = veri.personel.find((p) => p.id === ekip.kaptanId);
       if (!kaptan) continue;
-      if (!faz.adlar.some((ad) => normalizeName(ad).includes(normalizeName(kaptan.ad)))) continue;
-      ekip.fazBaslangic = faz.vardiya === "SABAH" ? faz.tarih : addDaysSafe(faz.tarih, -2);
+      const adaylar = [kaptan.ad, ...(excelAdlari.get(normalizeName(kaptan.ad)) ?? [])];
+      const eslesir = faz.adlar.some((hucre) => adaylar.some((ad) => normalizeName(hucre).includes(normalizeName(ad))));
+      if (!eslesir) continue;
+      const liste = gorulen.get(ekip.id) ?? [];
+      liste.push({ tarih: faz.tarih, vardiya: faz.vardiya });
+      gorulen.set(ekip.id, liste);
     }
   }
+  for (const [ekipId, liste] of gorulen) {
+    const ekip = veri.ekipler.find((e) => e.id === ekipId);
+    if (!ekip) continue;
+    const sirali = [...liste].sort((a, b) => a.tarih.localeCompare(b.tarih));
+    const ilkSabah = sirali.find((s, i) => s.vardiya === "SABAH" && (i === 0 || sirali[i - 1].tarih !== addDaysSafe(s.tarih, -1) || sirali[i - 1].vardiya !== "SABAH"));
+    if (ilkSabah) {
+      ekip.fazBaslangic = ilkSabah.tarih;
+      continue;
+    }
+    const ilkGece = sirali.find((s, i) => s.vardiya === "GECE" && (i === 0 || sirali[i - 1].tarih !== addDaysSafe(s.tarih, -1) || sirali[i - 1].vardiya !== "GECE"));
+    if (ilkGece) ekip.fazBaslangic = addDaysSafe(ilkGece.tarih, -2);
+  }
 
-  // Demo kimlikleri uuid değilse supabase yazımı sorun çıkarır; demo için olduğu gibi kalır.
-  void uuidGibi;
   await planKaydet(oturum, veri, "Excel yüklendi");
-  bekleyen.delete(anahtar);
+  await onizlemeSil(oturum, anahtar);
   yenile();
 }
 

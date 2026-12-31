@@ -1,6 +1,7 @@
 import { demoAktif, demoDenetim, demoGeriAl, demoKaydet, demoVeri } from "./demo-store";
 import { createSupabaseServer } from "@/lib/supabase/server";
 import type { Oturum } from "@/lib/auth/session";
+import type { ExcelOzet } from "@/lib/planning/excel";
 import type {
   Ayarlar,
   Atama,
@@ -23,26 +24,40 @@ function tarih(value: unknown): string {
   return String(value).slice(0, 10);
 }
 
+type Supabase = NonNullable<Awaited<ReturnType<typeof createSupabaseServer>>>;
+
+async function tumSatirlar(supabase: Supabase, tablo: string) {
+  const boyut = 1000;
+  const satirlar: Record<string, unknown>[] = [];
+  for (let bas = 0; ; bas += boyut) {
+    const { data, error } = await supabase.from(tablo).select("*").range(bas, bas + boyut - 1);
+    if (error) throw new Error(error.message);
+    satirlar.push(...((data ?? []) as Record<string, unknown>[]));
+    if (!data || data.length < boyut) break;
+  }
+  return satirlar;
+}
+
 export async function planYukle(): Promise<PlanVerisi> {
   if (demoAktif()) return demoVeri();
   const supabase = await createSupabaseServer();
   if (!supabase) throw new Error("Supabase ayarlı değil");
 
-  const [gemiler, ekipler, personel, gunluk, izinler, cezalar, atamalar, nobetler, ayar, tatiller] = await Promise.all([
-    supabase.from("gemiler").select("*"),
-    supabase.from("ekipler").select("*"),
-    supabase.from("personel").select("*"),
-    supabase.from("gunluk_kayitlar").select("*"),
-    supabase.from("izinler").select("*"),
-    supabase.from("cezalar").select("*"),
-    supabase.from("atamalar").select("*"),
-    supabase.from("nobetler").select("*"),
-    supabase.from("ayarlar").select("*").eq("id", 1).maybeSingle(),
-    supabase.from("resmi_tatiller").select("*"),
+  const [gemiler, ekipler, personel, gunluk, izinler, cezalar, atamalar, nobetler, tatiller] = await Promise.all([
+    tumSatirlar(supabase, "gemiler"),
+    tumSatirlar(supabase, "ekipler"),
+    tumSatirlar(supabase, "personel"),
+    tumSatirlar(supabase, "gunluk_kayitlar"),
+    tumSatirlar(supabase, "izinler"),
+    tumSatirlar(supabase, "cezalar"),
+    tumSatirlar(supabase, "atamalar"),
+    tumSatirlar(supabase, "nobetler"),
+    tumSatirlar(supabase, "resmi_tatiller"),
   ]);
-
-  const hata = [gemiler, ekipler, personel, gunluk, izinler, cezalar, atamalar, nobetler, tatiller].find((r) => r.error);
-  if (hata?.error) throw new Error(hata.error.message);
+  const ayar = await supabase.from("ayarlar").select("*").eq("id", 1).maybeSingle();
+  if (ayar.error) throw new Error(ayar.error.message);
+  const durum = await supabase.from("plan_durum").select("surum").eq("id", 1).maybeSingle();
+  if (durum.error) throw new Error(durum.error.message);
 
   const ayarSatir = ayar.data;
   const ayarlar: Ayarlar = ayarSatir
@@ -55,82 +70,77 @@ export async function planYukle(): Promise<PlanVerisi> {
     : { ...VARSAYILAN_AYARLAR };
 
   return {
-    gemiler: (gemiler.data ?? []).map((g): Gemi => ({
-      id: g.id,
-      ad: g.ad,
-      tip: g.tip,
+    surum: Number(durum.data?.surum ?? 0),
+    gemiler: gemiler.map((g): Gemi => ({
+      id: String(g.id),
+      ad: String(g.ad),
+      tip: g.tip as Gemi["tip"],
       tekSabitEkip: Boolean(g.tek_sabit_ekip),
     })),
-    ekipler: (ekipler.data ?? []).map((e): Ekip => ({
-      id: e.id,
-      gemiId: e.gemi_id,
-      grupNo: e.grup_no,
-      kaptanId: e.kaptan_id,
-      gemiciId: e.gemici_id,
+    ekipler: ekipler.map((e): Ekip => ({
+      id: String(e.id),
+      gemiId: String(e.gemi_id),
+      grupNo: Number(e.grup_no),
+      kaptanId: e.kaptan_id ? String(e.kaptan_id) : null,
+      gemiciId: e.gemici_id ? String(e.gemici_id) : null,
       fazBaslangic: e.faz_baslangic ? tarih(e.faz_baslangic) : null,
     })),
-    personel: (personel.data ?? []).map((p): Personel => ({
-      id: p.id,
-      ad: p.ad,
+    personel: personel.map((p): Personel => ({
+      id: String(p.id),
+      ad: String(p.ad),
       unvan: p.unvan as Unvan,
-      kadro: p.kadro,
+      kadro: p.kadro as Personel["kadro"],
       donguTipi: (p.dongu_tipi as DonguTipi | null) ?? null,
       donguBaslangic: p.dongu_baslangic ? tarih(p.dongu_baslangic) : null,
       baslangicMesaisi: (p.baslangic_mesaisi as DonguEtiket | null) ?? null,
       baslangicMesaiSaat: Number(p.baslangic_mesai_saat ?? 0),
     })),
-    gunlukKayitlar: (gunluk.data ?? []).map((k): GunlukKayit => ({
-      id: k.id,
-      personelId: k.personel_id,
+    gunlukKayitlar: gunluk.map((k): GunlukKayit => ({
+      id: String(k.id),
+      personelId: String(k.personel_id),
       tarih: tarih(k.tarih),
-      metin: k.metin,
+      metin: String(k.metin),
     })),
-    izinler: (izinler.data ?? []).map((i): Izin => ({
-      id: i.id,
-      personelId: i.personel_id,
+    izinler: izinler.map((i): Izin => ({
+      id: String(i.id),
+      personelId: String(i.personel_id),
       baslangic: tarih(i.baslangic),
       bitis: tarih(i.bitis),
-      tur: i.tur,
-      yazilanGunler: (i.yazilan_gunler ?? []).map(tarih),
-      yerineGunler: (i.yerine_gunler ?? []).map(tarih),
+      tur: String(i.tur),
+      yazilanGunler: ((i.yazilan_gunler as unknown[]) ?? []).map(tarih),
+      yerineGunler: ((i.yerine_gunler as unknown[]) ?? []).map(tarih),
     })),
-    cezalar: (cezalar.data ?? []).map((c): Ceza => ({
-      id: c.id,
-      personelId: c.personel_id,
+    cezalar: cezalar.map((c): Ceza => ({
+      id: String(c.id),
+      personelId: String(c.personel_id),
       baslangic: tarih(c.baslangic),
       bitis: c.bitis ? tarih(c.bitis) : null,
-      aciklama: c.aciklama ?? "",
+      aciklama: String(c.aciklama ?? ""),
     })),
-    atamalar: (atamalar.data ?? []).map((a): Atama => ({
-      id: a.id,
+    atamalar: atamalar.map((a): Atama => ({
+      id: String(a.id),
       tarih: tarih(a.tarih),
-      gemiId: a.gemi_id,
-      vardiya: a.vardiya,
-      gorev: a.gorev,
-      gidenId: a.giden_id,
-      kiminYerineId: a.kimin_yerine_id,
-      neden: a.neden ?? "",
+      gemiId: String(a.gemi_id),
+      vardiya: a.vardiya as Atama["vardiya"],
+      gorev: a.gorev as Atama["gorev"],
+      gidenId: String(a.giden_id),
+      kiminYerineId: a.kimin_yerine_id ? String(a.kimin_yerine_id) : null,
+      neden: String(a.neden ?? ""),
       elle: Boolean(a.elle),
     })),
-    nobetler: (nobetler.data ?? []).map((n): Nobet => ({
-      id: n.id,
+    nobetler: nobetler.map((n): Nobet => ({
+      id: String(n.id),
       tarih: tarih(n.tarih),
-      yer: n.yer,
-      personelId: n.personel_id,
+      yer: n.yer as Nobet["yer"],
+      personelId: String(n.personel_id),
       elle: Boolean(n.elle),
     })),
     ayarlar,
-    tatiller: (tatiller.data ?? []).map((t): Tatil => ({ id: t.id, tarih: tarih(t.tarih), ad: t.ad })),
+    tatiller: tatiller.map((t): Tatil => ({ id: String(t.id), tarih: tarih(t.tarih), ad: String(t.ad) })),
   };
 }
 
-async function tabloyuYaz(supabase: NonNullable<Awaited<ReturnType<typeof createSupabaseServer>>>, tablo: string, rows: object[]) {
-  if (!rows.length) return;
-  const ekle = await supabase.from(tablo).insert(rows);
-  if (ekle.error) throw new Error(ekle.error.message);
-}
-
-export async function planKaydet(oturum: Oturum, veri: PlanVerisi, islem: string) {
+export async function planKaydet(oturum: Oturum, veri: PlanVerisi, islem: string, geriId?: string) {
   if (oturum.rol !== "planlayici") throw new Error("Bu işlem için planlayıcı yetkisi gerekir.");
   if (demoAktif()) {
     demoKaydet(veri, oturum.eposta, islem);
@@ -140,125 +150,14 @@ export async function planKaydet(oturum: Oturum, veri: PlanVerisi, islem: string
   if (!supabase) throw new Error("Supabase ayarlı değil");
 
   const onceki = await planYukle();
-  await supabase.from("geri_alma").insert({
-    kullanici_id: oturum.id,
-    aciklama: islem,
-    anlik: onceki,
+  const { error } = await supabase.rpc("plan_yaz", {
+    p_veri: veri,
+    p_beklenen: veri.surum ?? onceki.surum ?? 0,
+    p_islem: islem,
+    p_onceki: onceki,
+    p_geri_id: geriId ?? null,
   });
-
-  for (const tablo of ["nobetler", "atamalar", "cezalar", "izinler", "gunluk_kayitlar", "ekipler", "personel", "gemiler", "resmi_tatiller"]) {
-    const sil = await supabase.from(tablo).delete().neq("id", "00000000-0000-0000-0000-000000000000");
-    if (sil.error) throw new Error(sil.error.message);
-  }
-
-  await tabloyuYaz(
-    supabase,
-    "gemiler",
-    veri.gemiler.map((g) => ({ id: g.id, ad: g.ad, tip: g.tip, tek_sabit_ekip: g.tekSabitEkip })),
-  );
-  await tabloyuYaz(
-    supabase,
-    "personel",
-    veri.personel.map((p) => ({
-      id: p.id,
-      ad: p.ad,
-      unvan: p.unvan,
-      kadro: p.kadro,
-      dongu_tipi: p.donguTipi,
-      dongu_baslangic: p.donguBaslangic,
-      baslangic_mesaisi: p.baslangicMesaisi,
-      baslangic_mesai_saat: p.baslangicMesaiSaat,
-    })),
-  );
-  await tabloyuYaz(
-    supabase,
-    "ekipler",
-    veri.ekipler.map((e) => ({
-      id: e.id,
-      gemi_id: e.gemiId,
-      grup_no: e.grupNo,
-      kaptan_id: e.kaptanId,
-      gemici_id: e.gemiciId,
-      faz_baslangic: e.fazBaslangic,
-    })),
-  );
-  await tabloyuYaz(
-    supabase,
-    "gunluk_kayitlar",
-    veri.gunlukKayitlar.map((k) => ({ id: k.id, personel_id: k.personelId, tarih: k.tarih, metin: k.metin })),
-  );
-  await tabloyuYaz(
-    supabase,
-    "izinler",
-    veri.izinler.map((i) => ({
-      id: i.id,
-      personel_id: i.personelId,
-      baslangic: i.baslangic,
-      bitis: i.bitis,
-      tur: i.tur,
-      yazilan_gunler: i.yazilanGunler,
-      yerine_gunler: i.yerineGunler,
-    })),
-  );
-  await tabloyuYaz(
-    supabase,
-    "cezalar",
-    veri.cezalar.map((c) => ({
-      id: c.id,
-      personel_id: c.personelId,
-      baslangic: c.baslangic,
-      bitis: c.bitis,
-      aciklama: c.aciklama,
-    })),
-  );
-  await tabloyuYaz(
-    supabase,
-    "atamalar",
-    veri.atamalar.map((a) => ({
-      id: a.id,
-      tarih: a.tarih,
-      gemi_id: a.gemiId,
-      vardiya: a.vardiya,
-      gorev: a.gorev,
-      giden_id: a.gidenId,
-      kimin_yerine_id: a.kiminYerineId,
-      neden: a.neden,
-      elle: a.elle,
-    })),
-  );
-  await tabloyuYaz(
-    supabase,
-    "nobetler",
-    veri.nobetler.map((n) => ({
-      id: n.id,
-      tarih: n.tarih,
-      yer: n.yer,
-      personel_id: n.personelId,
-      elle: n.elle,
-    })),
-  );
-  await tabloyuYaz(
-    supabase,
-    "resmi_tatiller",
-    veri.tatiller.map((t) => ({ id: t.id, tarih: t.tarih, ad: t.ad })),
-  );
-  const ayar = await supabase.from("ayarlar").upsert({
-    id: 1,
-    gemi_gorev_saat: veri.ayarlar.gemiGorevSaat,
-    nobet_saat: veri.ayarlar.nobetSaat,
-    kumkapi_aksam: veri.ayarlar.kumkapiAksam,
-    tersane_aksam: veri.ayarlar.tersaneAksam,
-  });
-  if (ayar.error) throw new Error(ayar.error.message);
-
-  await supabase.from("denetim_kayitlari").insert({
-    kullanici_id: oturum.id,
-    eposta: oturum.eposta,
-    islem,
-    tablo: "plan",
-    onceki,
-    sonraki: veri,
-  });
+  if (error) throw new Error(error.message);
 }
 
 export async function planGeriAl(oturum: Oturum): Promise<boolean> {
@@ -274,8 +173,10 @@ export async function planGeriAl(oturum: Oturum): Promise<boolean> {
     .limit(1)
     .maybeSingle();
   if (!data) return false;
-  await planKaydet(oturum, data.anlik as PlanVerisi, `Geri alındı: ${data.aciklama}`);
-  await supabase.from("geri_alma").delete().eq("id", data.id);
+  const anlik = data.anlik as PlanVerisi;
+  const guncel = await planYukle();
+  anlik.surum = guncel.surum;
+  await planKaydet(oturum, anlik, `Geri alındı: ${data.aciklama}`, data.id);
   return true;
 }
 
@@ -285,4 +186,40 @@ export async function denetimListesi() {
   if (!supabase) return [];
   const { data } = await supabase.from("denetim_kayitlari").select("id, eposta, islem, created_at").order("created_at", { ascending: false }).limit(40);
   return (data ?? []).map((d) => ({ id: d.id, eposta: d.eposta ?? "", islem: d.islem, zaman: d.created_at }));
+}
+
+const demoOnizleme = new Map<string, ExcelOzet>();
+
+export async function onizlemeKaydet(oturum: Oturum, anahtar: string, ozet: ExcelOzet) {
+  if (demoAktif()) {
+    demoOnizleme.set(anahtar, ozet);
+    return;
+  }
+  const supabase = await createSupabaseServer();
+  if (!supabase) throw new Error("Supabase ayarlı değil");
+  const { error } = await supabase.from("excel_onizleme").insert({
+    id: anahtar,
+    kullanici_id: oturum.id,
+    ozet,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function onizlemeAl(oturum: Oturum, anahtar: string): Promise<ExcelOzet | null> {
+  if (demoAktif()) return demoOnizleme.get(anahtar) ?? null;
+  const supabase = await createSupabaseServer();
+  if (!supabase) throw new Error("Supabase ayarlı değil");
+  const { data, error } = await supabase.from("excel_onizleme").select("ozet").eq("id", anahtar).eq("kullanici_id", oturum.id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data?.ozet as ExcelOzet | undefined) ?? null;
+}
+
+export async function onizlemeSil(oturum: Oturum, anahtar: string) {
+  if (demoAktif()) {
+    demoOnizleme.delete(anahtar);
+    return;
+  }
+  const supabase = await createSupabaseServer();
+  if (!supabase) return;
+  await supabase.from("excel_onizleme").delete().eq("id", anahtar).eq("kullanici_id", oturum.id);
 }

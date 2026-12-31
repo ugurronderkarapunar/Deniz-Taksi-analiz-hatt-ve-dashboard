@@ -131,6 +131,13 @@ describe("atama kabul kuralları", () => {
     expect(ikinci?.gidenId).toBe(ilk?.gidenId);
   });
 
+  it("elle izin kaydı sabit personelde boşluk açar", () => {
+    const veri = temelVeri();
+    veri.gunlukKayitlar.push({ id: "k1", personelId: "k-h1-1", tarih: GUN, metin: "İZİN" });
+    const bosluk = gunBosluklari(veri, GUN).find((b) => b.kiminYerineId === "k-h1-1");
+    expect(bosluk?.neden).toBe("Sabit personel izinli");
+  });
+
   it("ünvanı uymayan izinci kaptan boşluğuna yazılmaz", () => {
     const veri = temelVeri();
     veri.izinler.push({

@@ -65,10 +65,8 @@ function secAday(veri: PlanVerisi, bosluk: Bosluk, atamalar: Atama[]): Personel 
   return oneriler(veri, bosluk, atamalar).find((o) => o.uygun)?.kisi ?? null;
 }
 
-let sayac = 0;
 function yeniId(): string {
-  sayac += 1;
-  return `oto-${sayac}-${Math.random().toString(36).slice(2, 8)}`;
+  return crypto.randomUUID();
 }
 
 /**

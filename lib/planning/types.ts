@@ -111,6 +111,8 @@ export interface PlanVerisi {
   nobetler: Nobet[];
   ayarlar: Ayarlar;
   tatiller: Tatil[];
+  /** Supabase kaydında eşzamanlı yazmayı yakalamak için. Demo kipinde yok. */
+  surum?: number;
 }
 
 export const VARSAYILAN_AYARLAR: Ayarlar = {
