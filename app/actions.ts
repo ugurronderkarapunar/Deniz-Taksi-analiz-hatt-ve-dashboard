@@ -214,7 +214,7 @@ export async function gunlukKayitEkle(personelId: string, tarih: string, metin: 
   }
   const halaGerekli = gunBosluklari(veri, tarih).some((b) => b.kiminYerineId === personelId);
   if (!halaGerekli) {
-    veri.atamalar = veri.atamalar.filter((a) => !(a.tarih === tarih && a.kiminYerineId === personelId && !a.elle));
+    veri.atamalar = veri.atamalar.filter((a) => !(a.tarih === tarih && a.kiminYerineId === personelId));
   }
   await planKaydet(oturum, veri, "Günlük kayıt");
   yenile();
@@ -332,9 +332,11 @@ export async function excelOnayla(anahtar: string, esleme: Record<string, string
     const gemi = veri.gemiler.find((g) => normalizeName(g.ad) === normalizeName(faz.gemiAd));
     if (!gemi) continue;
     for (const ekip of veri.ekipler.filter((e) => e.gemiId === gemi.id)) {
-      const kaptan = veri.personel.find((p) => p.id === ekip.kaptanId);
-      if (!kaptan) continue;
-      const adaylar = [kaptan.ad, ...(excelAdlari.get(normalizeName(kaptan.ad)) ?? [])];
+      const uyeler = [ekip.kaptanId, ekip.gemiciId]
+        .map((id) => veri.personel.find((p) => p.id === id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p));
+      if (!uyeler.length) continue;
+      const adaylar = uyeler.flatMap((uye) => [uye.ad, ...(excelAdlari.get(normalizeName(uye.ad)) ?? [])]);
       const eslesir = faz.adlar.some((hucre) => adaylar.some((ad) => normalizeName(hucre).includes(normalizeName(ad))));
       if (!eslesir) continue;
       const liste = gorulen.get(ekip.id) ?? [];

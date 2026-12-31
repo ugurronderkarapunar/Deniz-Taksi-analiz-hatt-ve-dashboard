@@ -15,6 +15,10 @@ describe("çizelgeden faz", () => {
     expect(fazBaslangici([{ tarih: "2026-03-03", vardiya: "SABAH" }])).toBeNull();
   });
 
+  it("yerine adam yazılan gün eksikse tek görünen gün faz üretmez", () => {
+    expect(fazBaslangici([{ tarih: "2026-03-04", vardiya: "SABAH" }])).toBeNull();
+  });
+
   it("ardışık iki gece gününü 1. gece başlangıcına çevirir", () => {
     expect(
       fazBaslangici([
